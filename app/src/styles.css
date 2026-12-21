@@ -520,3 +520,31 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 @media (prefers-reduced-motion: reduce) {
   .home-copy > *, .reveal-right, .feature, .steps > div { opacity: 1 !important; transform: none !important; animation: none !important; transition: none !important; }
 }
+
+/* ===== Phone fixes ===== */
+@media (max-width: 720px) {
+  .app { padding: 14px 14px 50px; }
+  .statusbar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .statusbar > span:first-child { flex: 1 1 100%; }
+  .statusbar button { flex: 1 1 auto; }
+  /* in a game the cards come first; the market follows */
+  .table { display: flex; flex-direction: column; padding: 14px; gap: 12px; }
+  .table > .seat.opp { order: 1; }
+  .table > .middle { order: 2; }
+  .table > .seat.you { order: 3; }
+  .table > .market { order: 4; border-top: 1px solid var(--line); padding-top: 12px; border-bottom: none; }
+  .fan { gap: 6px; }
+  .card { width: 58px; height: 82px; border-radius: 9px; }
+  .card .pip { margin-top: 0; }
+  .card .pip svg { width: 30px; height: 30px; }
+  .card .tag { display: none; }
+  .card .corner { font-size: 11px; }
+  .card.small { width: 40px; height: 56px; }
+  .pile .card { width: 58px; }
+  .q-price { font-size: 22px; }
+  .market .chart-svg { height: 90px; }
+  .pot-foot { font-size: 11px; }
+  .sell { padding: 8px 10px; }
+  .home h2 { font-size: 42px; }
+}
+@media (max-width: 720px) { .statusbar .ghost { flex: 0 0 auto; } .statusbar .chip { flex: 0 0 auto; } }

@@ -497,6 +497,29 @@ export default function App() {
 
   const prepareTable = useCallback((): Promise<BN> => {
     if (prepared.current) return prepared.current.done;
+    // a table this browser prepared earlier and never played: reuse it
+    const saved = localStorage.getItem("lastcard-prepared");
+    if (saved) {
+      const sid = new BN(saved);
+      const reuse = (async () => {
+        const r = await house.fetchTable(sid).catch(() => null);
+        const t = r?.table;
+        if (r?.onEr && t && t.phase === PHASE.LOBBY && t.sealed === 7 && t.seats[1].equals(me.pk)) {
+          prepStep.current = 3;
+          stepSink.current?.(3);
+          setPrepReady(true);
+          return sid;
+        }
+        localStorage.removeItem("lastcard-prepared");
+        throw new Error("stale");
+      })();
+      const chained = reuse.catch(() => {
+        prepared.current = null;
+        return prepareTable();
+      });
+      prepared.current = { id: sid, done: chained };
+      return chained;
+    }
     const id = new BN(Math.floor(Math.random() * 2 ** 32));
     prepLogs.current = [];
     const note = (text: string, sig?: string, er?: boolean) => prepLogs.current.unshift({ id: ++logId.current, text, sig, er });
@@ -517,6 +540,7 @@ export default function App() {
       await house.sealAll(id);
       note("Deck sealed for everyone. Each hand sealed for its owner.", undefined, true);
       step(3);
+      localStorage.setItem("lastcard-prepared", id.toString());
       setPrepReady(true);
       return id;
     })();
@@ -530,7 +554,21 @@ export default function App() {
 
   // Only after a finished game against the House: visitors who just look around
   // should not lock the shared House's SOL in tables nobody plays.
-  const idle = table?.phase === PHASE.SETTLED && table.host.equals(house.pk);
+  // Start preparing once the visitor shows intent (scrolls, taps or types), so
+  // the table is usually ready by the time they press the button.
+  const [intent, setIntent] = useState(false);
+  useEffect(() => {
+    if (intent) return;
+    const go = () => setIntent(true);
+    const evs = ["scroll", "pointerdown", "keydown", "touchstart"];
+    evs.forEach((e) => window.addEventListener(e, go, { once: true, passive: true }));
+    const t = setTimeout(go, 4000);
+    return () => {
+      clearTimeout(t);
+      evs.forEach((e) => window.removeEventListener(e, go));
+    };
+  }, [intent]);
+  const idle = (intent && !gameId && !table) || (table?.phase === PHASE.SETTLED && table.host.equals(house.pk));
   useEffect(() => {
     if (!idle || busy || pendingInvite || prepared.current || !funds || funds.house < STAKE_SOL + 0.1) return;
     prepareTable().catch(() => undefined);
@@ -566,6 +604,7 @@ export default function App() {
     try {
       const id = await prepareTable();
       prepared.current = null;
+      localStorage.removeItem("lastcard-prepared");
       setPrepReady(false);
       setLog([...prepLogs.current]);
       setSetupStep(3);
@@ -810,6 +849,7 @@ export default function App() {
   const status = (() => {
     if (pendingInvite) return `Your friend invited you to table #${pendingInvite.id.toString()}.`;
     if (setupStep >= 0) return SETUP_STEPS[setupStep] + "…";
+    if (!table && gameId) return "Dealing your cards…";
     if (!table) return "Two hands. One pot. The first to play their last card takes it.";
     if (lobby && !vsHouse && table.seats[1].equals(PublicKey.default)) return "Waiting for your friend to open the invite link…";
     if (lobby) return "Dealing…";
@@ -848,7 +888,7 @@ export default function App() {
     return () => io.disconnect();
   }, [home]);
 
-  const showStart = (!table || over || (lobby && vsHouse && !busy)) && setupStep < 0 && !pendingInvite;
+  const showStart = ((!table && !gameId) || over || (lobby && vsHouse && !busy)) && setupStep < 0 && !pendingInvite;
 
   return (
     <div className="app">
