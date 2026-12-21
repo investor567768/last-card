@@ -231,7 +231,12 @@ export default function App() {
       setWallet({ w, pk });
       showToast(`${w.name} connected. Make sure it is set to devnet.`);
     } catch (e) {
-      showToast(errText(e));
+      const m = errText(e);
+      showToast(
+        /reject|denied|cancel/i.test(m)
+          ? "Connection cancelled in the wallet."
+          : `${w.name} could not connect. Open ${w.name}, unlock it, then click Connect wallet again.`,
+      );
     }
   };
   const disconnect = async () => {
