@@ -78,6 +78,7 @@ const create = (host: PublicKey, id: BN, stake: BN) => {
     winner: NONE, endReason: 0, shuffleSource: 0, sealed: 0, moves: 0, lastSeat: NONE, lastKind: 0, lastCard: NONE, lastCount: 0,
   };
   sims.set(id.toString(), { t, deck: [], hands: [[], []], onBase: true });
+  save();
 };
 P.createTable = async function (this: LcClient, id: BN, stake: BN) {
   await sleep(slow);

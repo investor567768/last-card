@@ -30,6 +30,7 @@ import {
 } from "./lib/rules";
 import { Card, CardBack, ShapeIcon } from "./components/Card";
 import { StakeChart, Point } from "./components/StakeChart";
+import { InjectedWallet, connectWallet, findWallet, payFromWallet, walletBrowseLinks } from "./lib/wallet";
 import { DemoBoard } from "./components/DemoBoard";
 
 function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up" | "down" | "gold" }[]; live: boolean }) {
@@ -53,6 +54,8 @@ function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up
 const bs58 = utils.bytes.bs58;
 const BOT = 0; // in a game against the House, the House sits in seat 0
 const COURIER_SOL = 0.035; // test SOL carried to a friend inside the invite link
+const STAKES = [0.01, 0.05, 0.1, 0.25]; // what a player can put on a seat
+const HOUSE_MAX_STAKE = 0.05; // the shared demo House matches stakes up to this
 
 const loadKeypair = (name: string): Keypair => {
   const key = `lastcard-${name}`;
@@ -146,6 +149,9 @@ export default function App() {
   const [tape, setTape] = useState<{ id: number; text: string; tone?: "up" | "down" | "gold" }[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(() => localStorage.getItem("lastcard-invite"));
   const [pendingInvite, setPendingInvite] = useState(invite);
+  const [wallet, setWallet] = useState<{ w: InjectedWallet; pk: PublicKey } | null>(null);
+  const [stake, setStake] = useState(STAKE_SOL);
+  const [showWalletHelp, setShowWalletHelp] = useState(false);
   const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme || "light");
   const toggleTheme = () => {
     const next = theme === "light" ? "dark" : "light";
@@ -204,6 +210,67 @@ export default function App() {
   useEffect(() => {
     refreshFunds();
   }, [refreshFunds]);
+
+  const connect = async () => {
+    const w = findWallet();
+    if (!w) {
+      setShowWalletHelp(true);
+      return;
+    }
+    try {
+      const pk = await connectWallet(w);
+      setWallet({ w, pk });
+      showToast(`${w.name} connected. Make sure it is set to devnet.`);
+    } catch (e) {
+      showToast(errText(e));
+    }
+  };
+  const disconnect = async () => {
+    try {
+      await wallet?.w.provider.disconnect?.();
+    } catch {
+      /* ignore */
+    }
+    setWallet(null);
+    setStake(STAKE_SOL);
+  };
+
+  /** Make sure this page's seat key holds `needSol`: from your wallet if connected,
+   *  else (for the standard stake) from the demo House. */
+  const fundSeat = useCallback(
+    async (needSol: number, note: (t: string, sig?: string) => void) => {
+      const have = await me.balance();
+      if (have >= needSol) return;
+      const short = needSol - have + 0.002;
+      if (wallet) {
+        note(`Your ${wallet.w.name} funded your seat with ${fmt(short)} SOL`, await payFromWallet(wallet.w, wallet.pk, me.pk, short * 1e9, me.base));
+        return;
+      }
+      if (needSol <= STAKE_SOL + 0.02) {
+        note("The House topped up your seat with devnet SOL", await house.fund(me.pk, lamports(Math.max(short, PLAYER_TOPUP_SOL - have))));
+        return;
+      }
+      throw new Error("Connect a wallet to stake more than 0.01 SOL.");
+    },
+    [me, house, wallet],
+  );
+
+  const withdraw = async () => {
+    if (!wallet) return;
+    setBusy(true);
+    try {
+      const raw = await me.base.getBalance(me.pk);
+      if (raw <= 10_000) throw new Error("Nothing to send.");
+      const sig = await me.fund(wallet.pk, new BN(raw - 5000));
+      addLog(`Sent ${fmt((raw - 5000) / 1e9)} SOL to your ${wallet.w.name}`, sig);
+      showToast("Sent to your wallet.");
+      refreshFunds();
+    } catch (e) {
+      showToast(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const describeEvent = useCallback(
     (t: TableState) => {
@@ -598,13 +665,30 @@ export default function App() {
     setInviteLink(null);
     localStorage.removeItem("lastcard-invite");
     stepSink.current = setSetupStep;
-    setSetupStep(prepared.current ? prepStep.current : 0);
+    const custom = stake !== STAKE_SOL;
+    setSetupStep(prepared.current && !custom ? prepStep.current : 0);
     try {
-      const id = await prepareTable();
-      prepared.current = null;
-      localStorage.removeItem("lastcard-prepared");
-      setPrepReady(false);
-      setLog([...prepLogs.current]);
+      let id: BN;
+      if (custom) {
+        // your own stake, funded from your wallet: a fresh table at that stake
+        id = new BN(Math.floor(Math.random() * 2 ** 32));
+        const f = await refreshFunds();
+        if (f.house < stake + 0.03) throw new Error("The demo House can't match that stake right now. Try 0.01.");
+        await fundSeat(stake + 0.01, addLog);
+        addLog(`Table #${id.toString()} opened. You and the House each staked ${stake} SOL`, await house.createAndJoin(id, lamports(stake), me));
+        setSetupStep(1);
+        const del = await house.delegateAll(id);
+        addLog("Table, deck and hands sent to the private rollup", del[1]);
+        setSetupStep(2);
+        await house.sealAll(id);
+        addLog("Deck sealed for everyone. Each hand sealed for its owner.", undefined, true);
+      } else {
+        id = await prepareTable();
+        prepared.current = null;
+        localStorage.removeItem("lastcard-prepared");
+        setPrepReady(false);
+        setLog([...prepLogs.current]);
+      }
       setSetupStep(3);
       await house.requestShuffle(id);
       addLog("Asked MagicBlock VRF for a shuffle", undefined, true);
@@ -643,16 +727,21 @@ export default function App() {
     setSetupStep(0);
     try {
       const f = await refreshFunds();
-      if (f.house < STAKE_SOL + COURIER_SOL + 0.05) throw new Error("The House wallet needs devnet SOL. See the box below.");
-      if (f.me < PLAYER_TOPUP_SOL * 0.6) addLog("The House topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
+      const standard = stake === STAKE_SOL;
+      if (standard && f.house < STAKE_SOL + COURIER_SOL + 0.05) throw new Error("The demo House is being topped up. Try again in a few minutes, or connect a wallet.");
+      await fundSeat(stake + 0.01, addLog);
       const id = new BN(Math.floor(Math.random() * 2 ** 32));
-      addLog(`Table #${id.toString()} opened, you staked ${STAKE_SOL} SOL`, await me.createTable(id, lamports(STAKE_SOL)));
-      const code = bs58.encode(crypto.getRandomValues(new Uint8Array(12)));
-      const courier = await courierFrom(code);
-      addLog("Test SOL for your friend put in the invite link", await house.fund(courier.publicKey, lamports(COURIER_SOL)));
+      addLog(`Table #${id.toString()} opened, you staked ${stake} SOL`, await me.createTable(id, lamports(stake)));
+      let code = "";
+      if (standard) {
+        // the link carries your friend's test SOL, so they need no wallet
+        code = bs58.encode(crypto.getRandomValues(new Uint8Array(12)));
+        const courier = await courierFrom(code);
+        addLog("Test SOL for your friend put in the invite link", await house.fund(courier.publicKey, lamports(COURIER_SOL)));
+      }
       const base = `${window.location.origin}${window.location.pathname}`.replace(/\/$/, "");
       const test = window.location.search.includes("mock") ? "&mock" : "";
-      const link = `${base}?j=${id.toString()}${test}#${code}`;
+      const link = `${base}?j=${id.toString()}${test}${code ? `#${code}` : ""}`;
       setInviteLink(link);
       localStorage.setItem("lastcard-invite", link);
       localStorage.setItem("lastcard-game", id.toString());
@@ -679,9 +768,11 @@ export default function App() {
       const seated = t.seats[1].equals(me.pk);
       if (!seated) {
         if (!t.seats[1].equals(PublicKey.default)) throw new Error("Someone already took that seat.");
-        const need = STAKE_SOL + 0.01;
-        if ((await me.balance()) < need) {
-          if (!code) throw new Error("This link has no test SOL in it. Ask your friend for a new link.");
+        const need = sol(t.stake) + 0.01;
+        if ((await me.balance()) < need && wallet) {
+          await fundSeat(need, addLog);
+        } else if ((await me.balance()) < need) {
+          if (!code) throw new Error(`This table's stake is ${fmt(sol(t.stake))} SOL each. Connect a wallet with devnet SOL to join.`);
           const c = new LcClient(await courierFrom(code));
           const raw = await c.base.getBalance(c.pk);
           if (raw / 1e9 < need) throw new Error("The test SOL in this link was already used.");
@@ -689,7 +780,7 @@ export default function App() {
           // (Solana refuses to leave a wallet with a tiny balance below its rent minimum).
           addLog("Test SOL from the invite moved to your own wallet", await c.fund(me.pk, new BN(raw - 5000)));
         }
-        addLog(`You joined table #${id.toString()} and staked ${STAKE_SOL} SOL`, await me.join(id));
+        addLog(`You joined table #${id.toString()} and staked ${fmt(sol(t.stake))} SOL`, await me.join(id));
       }
       localStorage.setItem("lastcard-game", id.toString());
       window.history.replaceState(null, "", window.location.pathname);
@@ -866,13 +957,14 @@ export default function App() {
   const verdict = (() => {
     if (!table || !over) return null;
     const mine = sol(table.payouts[mySeat]);
-    const profit = mine - STAKE_SOL;
+    const st = sol(table.stake);
+    const profit = mine - st;
     if (table.endReason === ENDED.DEAL)
-      return { tone: "gold", title: `Seat sold. You left with ${fmt(mine)} SOL`, sub: `${profit >= 0 ? "+" : ""}${fmt(profit)} SOL on your ${STAKE_SOL} stake. ${oppName} took ${fmt(sol(table.payouts[oppSeat]))}.` };
+      return { tone: "gold", title: `Seat sold. You left with ${fmt(mine)} SOL`, sub: `${profit >= 0 ? "+" : ""}${fmt(profit)} SOL on your ${fmt(st)} stake. ${oppName} took ${fmt(sol(table.payouts[oppSeat]))}.` };
     if (table.winner === mySeat)
       return { tone: "good", title: `You won ${fmt(mine)} SOL`, sub: `${table.endReason === ENDED.MARKET ? "The market ran out and your hand was lower." : "You played your last card first."} That's +${fmt(profit)} SOL on your stake.` };
     if (table.winner === oppSeat)
-      return { tone: "bad", title: `${oppName} won the pot`, sub: `${table.endReason === ENDED.MARKET ? `The market ran out and ${oppName === "The House" ? "the House's" : "your friend's"} hand was lower.` : `${oppName} played ${oppName === "The House" ? "its" : "their"} last card first.`} You lost your ${STAKE_SOL} SOL stake.` };
+      return { tone: "bad", title: `${oppName} won the pot`, sub: `${table.endReason === ENDED.MARKET ? `The market ran out and ${oppName === "The House" ? "the House's" : "your friend's"} hand was lower.` : `${oppName} played ${oppName === "The House" ? "its" : "their"} last card first.`} You lost your ${fmt(st)} SOL stake.` };
     return { tone: "plain", title: "A tie", sub: "Equal hand totals. Each side kept its live stake." };
   })();
 
@@ -889,6 +981,24 @@ export default function App() {
     return () => io.disconnect();
   }, [home]);
 
+
+  const stakePicker = (
+    <div className="stakes" role="group" aria-label="Stake per seat">
+      <span className="muted small">Stake</span>
+      {STAKES.map((v) => (
+        <button
+          key={v}
+          className={`stake ${stake === v ? "on" : ""}`}
+          onClick={() => (v === STAKE_SOL || wallet ? setStake(v) : connect())}
+          title={v === STAKE_SOL || wallet ? `${v} SOL per seat` : "Connect a wallet to stake more"}
+        >
+          {v}
+        </button>
+      ))}
+      <span className="muted small">SOL{!wallet && " · connect a wallet to stake more"}</span>
+    </div>
+  );
+  const houseTooBig = stake > HOUSE_MAX_STAKE;
   const showStart = ((!table && !gameId) || over || (lobby && vsHouse && !busy)) && setupStep < 0 && !pendingInvite;
 
   return (
@@ -921,6 +1031,15 @@ export default function App() {
               GitHub
             </a>
           </nav>
+          {wallet ? (
+            <button className="ghost wallet-btn" onClick={disconnect} title="Disconnect">
+              <span className="dot-live" /> {wallet.pk.toBase58().slice(0, 4)}…{wallet.pk.toBase58().slice(-4)}
+            </button>
+          ) : (
+            <button className="ghost wallet-btn" onClick={connect}>
+              Connect wallet
+            </button>
+          )}
           <button
             className="ghost theme-btn"
             onClick={toggleTheme}
@@ -975,8 +1094,9 @@ export default function App() {
                 Each seat at a Last Card table has a live price. Cards are how you move it: a Pick Two knocks your rival's price down, a Whot
                 swings the table, and you can sell your seat at any moment. Go out first and you take the whole table.
               </p>
+              {stakePicker}
               <div className="home-cta">
-                <button className="primary big" disabled={busy} onClick={playHouse}>
+                <button className="primary big" disabled={busy || houseTooBig} onClick={playHouse} title={houseTooBig ? "The House plays up to 0.05 SOL" : undefined}>
                   Trade against the House
                 </button>
                 <button className="secondary big" disabled={busy} onClick={playFriend}>
@@ -1054,15 +1174,16 @@ export default function App() {
         {table && table.shuffleSource > 0 && <span className="chip">{table.shuffleSource === 1 ? "Shuffled by VRF" : "Backup shuffle"}</span>}
         {pendingInvite && (
           <button className="primary" disabled={busy} onClick={joinInvite}>
-            {busy ? "Joining…" : `Join and stake ${STAKE_SOL} SOL`}
+            {busy ? "Joining…" : "Join the table"}
           </button>
         )}
         {showStart && (
           <>
+            {table && stakePicker}
             <button className="secondary" disabled={busy} onClick={playFriend}>
               Challenge a friend
             </button>
-            <button className="primary" disabled={busy} onClick={playHouse}>
+            <button className="primary" disabled={busy || houseTooBig} onClick={playHouse}>
               {table ? "New table vs the House" : "Trade against the House"}
             </button>
           </>
@@ -1077,7 +1198,13 @@ export default function App() {
 
       {inviteLink && !vsHouse && table && table.phase === PHASE.LOBBY && mySeat === 0 && (
         <section className="panel invite">
-          <div>Send this link to your friend. It carries {COURIER_SOL} test SOL for their stake. The game starts when they join.</div>
+          <div>
+            Send this link to your friend.{" "}
+            {inviteLink.includes("#")
+              ? `It carries ${COURIER_SOL} test SOL for their stake, so they need no wallet.`
+              : `Your stake is ${fmt(sol(table.stake))} SOL, so they need to connect a wallet with devnet SOL.`}{" "}
+            The game starts when they join.
+          </div>
           <code>{inviteLink}</code>
           <button className="secondary" onClick={copyInvite}>
             Copy invite link
@@ -1161,6 +1288,11 @@ export default function App() {
               <div className={`verdict ${verdict.tone}`}>
                 <h2>{verdict.title}</h2>
                 <p>{verdict.sub}</p>
+                {settled && wallet && (
+                  <button className="primary withdraw" disabled={busy} onClick={withdraw}>
+                    Send my SOL to my {wallet.w.name}
+                  </button>
+                )}
                 <p className="muted small">
                   {settled ? "Paid out automatically from the vault." : "Paying out…"}
                   {payoutSig && (
@@ -1304,6 +1436,23 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {showWalletHelp && (
+        <div className="modal" onClick={() => setShowWalletHelp(false)}>
+          <div className="panel pick" onClick={(e) => e.stopPropagation()}>
+            <h3>Connect a wallet</h3>
+            <p className="small">
+              No wallet found in this browser. On a computer, install Phantom or Solflare and refresh. On a phone, open Last Card inside your wallet's
+              browser:
+            </p>
+            <div className="fund-actions">
+              <a className="btn-link" href={walletBrowseLinks().phantom}>Open in Phantom ↗</a>
+              <a className="btn-link" href={walletBrowseLinks().solflare}>Open in Solflare ↗</a>
+            </div>
+            <p className="muted small">Set the wallet to devnet (in Phantom: Settings → Developer settings → Testnet mode). Stakes here are devnet test SOL.</p>
           </div>
         </div>
       )}

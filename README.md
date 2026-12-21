@@ -18,8 +18,9 @@ Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Financ
 2. **See the privacy for yourself.** During a game, click **Try to see the House's hand**. The page asks MagicBlock's private rollup for the House's cards with your wallet's credentials, and the rollup refuses.
 3. **Watch the price move.** The market panel shows the live price of your seat and your opponent's, with a chart and a ticker tape. Play a **2 (Pick Two)**, **5 (Pick Three)** or **14 (General Market)**: the opponent picks cards, real SOL moves to you, and your seat's price jumps.
 4. **Sell your seat.** Move the slider and click **Sell**. The House buys when your price beats its own quote for its seat, and the vault pays the agreed split straight away.
-5. **Challenge a friend.** Click **Challenge a friend** and send the link. Your friend joins from their own browser, with their own wallet. Neither of you can read the other's hand.
-6. **Check it on chain.** The activity panel links every Solana transaction (table, stakes, delegation, payout). After the game, both hands are committed back to Solana, where anyone can read them and confirm the result.
+5. **Bring your own wallet (optional).** Click **Connect wallet** (Phantom, Solflare or Backpack, set to devnet) and pick a bigger stake: up to 0.05 SOL against the House, up to 0.25 SOL against a friend. Your wallet signs once to fund your seat, you play with no pop-ups, and **Send my SOL to my wallet** returns everything at the end.
+6. **Challenge a friend.** Click **Challenge a friend** and send the link. Your friend joins from their own browser, with their own wallet. Neither of you can read the other's hand.
+7. **Check it on chain.** The activity panel links every Solana transaction (table, stakes, delegation, payout). After the game, both hands are committed back to Solana, where anyone can read them and confirm the result.
 
 ## The problem
 
