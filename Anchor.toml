@@ -1,0 +1,10 @@
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+lastcard = "59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

@@ -1,0 +1,1268 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BN, utils } from "@coral-xyz/anchor";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { LcClient, TableState, lamports, sol, tablePda, handPda } from "./lib/lc";
+import {
+  ENDED,
+  EVENT,
+  HOUSE_FUND_SOL,
+  PHASE,
+  PLAYER_TOPUP_SOL,
+  PROGRAM_ID,
+  STAKE_SOL,
+  explorerAddr,
+  explorerTx,
+} from "./lib/config";
+import {
+  NONE,
+  SHAPE_LABEL,
+  WHOT,
+  canPlay,
+  cardName,
+  forcedPicks,
+  handTotal,
+  houseAccepts,
+  houseMove,
+  num,
+  seatValue,
+  SPECIAL_NAME,
+} from "./lib/rules";
+import { Card, CardBack, ShapeIcon } from "./components/Card";
+import { StakeChart, Point } from "./components/StakeChart";
+import { DemoBoard } from "./components/DemoBoard";
+
+function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up" | "down" | "gold" }[]; live: boolean }) {
+  const row = [...items, ...items];
+  return (
+    <div className="ticker" aria-label="Table events">
+      <span className={`ticker-tag ${live ? "on" : ""}`}>{live ? "LIVE" : "TAPE"}</span>
+      <div className="ticker-track">
+        <div className="ticker-move" style={{ animationDuration: `${Math.max(18, items.length * 4)}s` }}>
+          {row.map((it, i) => (
+            <span key={`${it.id}-${i}`} className={`tick ${it.tone ?? ""}`}>
+              {it.text}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const bs58 = utils.bytes.bs58;
+const BOT = 0; // in a game against the House, the House sits in seat 0
+const COURIER_SOL = 0.09; // test SOL carried to a friend inside the invite link
+
+const loadKeypair = (name: string): Keypair => {
+  const key = `lastcard-${name}`;
+  try {
+    const s = localStorage.getItem(key);
+    if (s) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(s)));
+  } catch {
+    /* new one below */
+  }
+  const kp = Keypair.generate();
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(kp.secretKey)));
+  } catch {
+    /* memory only */
+  }
+  return kp;
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const fmt = (s: number) => (s >= 0.1 ? s.toFixed(3) : s.toFixed(4));
+const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
+const errText = (e: unknown) => {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.length > 160 ? m.slice(0, 160) + "…" : m;
+};
+
+// An invite link: ?join=<table id>#k=<a throwaway wallet holding the friend's test SOL>
+const readInvite = (): { id: BN; courier: Keypair | null } | null => {
+  const q = new URLSearchParams(window.location.search);
+  const j = q.get("join");
+  if (!j || !/^\d+$/.test(j)) return null;
+  const h = new URLSearchParams(window.location.hash.slice(1));
+  let courier: Keypair | null = null;
+  try {
+    const k = h.get("k");
+    if (k) courier = Keypair.fromSecretKey(bs58.decode(k));
+  } catch {
+    courier = null;
+  }
+  return { id: new BN(j), courier };
+};
+
+interface LogLine {
+  id: number;
+  text: string;
+  sig?: string;
+  er?: boolean;
+}
+interface Banner {
+  id: number;
+  title: string;
+  sub?: string;
+  tone: "good" | "bad" | "gold" | "plain";
+}
+
+const SETUP_STEPS = [
+  "Open the table: both sides stake",
+  "Send the table to MagicBlock's private rollup",
+  "Seal the deck and both hands",
+  "Shuffle with MagicBlock VRF and deal",
+];
+
+export default function App() {
+  const house = useMemo(() => new LcClient(loadKeypair("house")), []);
+  const me = useMemo(() => {
+    // test mode only: ?mock&as=b gives a second player in the same browser
+    const as = window.location.search.includes("mock") ? new URLSearchParams(window.location.search).get("as") : null;
+    return new LcClient(loadKeypair(as ? `me-${as}` : "me"));
+  }, []);
+  const invite = useMemo(readInvite, []);
+
+  const [gameId, setGameId] = useState<BN | null>(() => {
+    if (invite) return null;
+    const s = localStorage.getItem("lastcard-game");
+    return s ? new BN(s) : null;
+  });
+  const [table, setTable] = useState<TableState | null>(null);
+  const [onEr, setOnEr] = useState(false);
+  const [hand, setHand] = useState<number[]>([]);
+  const [oppHand, setOppHand] = useState<number[] | null>(null);
+  const [setupStep, setSetupStep] = useState(-1);
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [whotFor, setWhotFor] = useState<number | null>(null);
+  const [offerShare, setOfferShare] = useState(0);
+  const [funds, setFunds] = useState<{ house: number; me: number } | null>(null);
+  const [payoutSig, setPayoutSig] = useState<string | null>(null);
+  const [showRules, setShowRules] = useState(false);
+  const [freshIdx, setFreshIdx] = useState<number[]>([]);
+  const [history, setHistory] = useState<Point[]>([]);
+  const [tape, setTape] = useState<{ id: number; text: string; tone?: "up" | "down" | "gold" }[]>([]);
+  const [inviteLink, setInviteLink] = useState<string | null>(() => localStorage.getItem("lastcard-invite"));
+  const [pendingInvite, setPendingInvite] = useState(invite);
+
+  // who is who at this table
+  const vsHouse = !table || table.host.equals(house.pk);
+  const mySeat = table ? Math.max(0, table.seats.findIndex((s) => s.equals(me.pk))) : 1;
+  const oppSeat = 1 - mySeat;
+  const oppName = vsHouse ? "The House" : "Your friend";
+  const seatRef = useRef({ mySeat, oppSeat, oppName, vsHouse });
+  seatRef.current = { mySeat, oppSeat, oppName, vsHouse };
+
+  const logId = useRef(0);
+  const addLog = useCallback((text: string, sig?: string, er?: boolean) => {
+    setLog((l) => [{ id: ++logId.current, text, sig, er }, ...l].slice(0, 40));
+  }, []);
+  const bannerId = useRef(0);
+  const showBanner = useCallback((title: string, sub: string | undefined, tone: Banner["tone"], ms = 1900) => {
+    const id = ++bannerId.current;
+    setBanner({ id, title, sub, tone });
+    setTimeout(() => setBanner((b) => (b && b.id === id ? null : b)), ms);
+  }, []);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const showToast = useCallback((t: string) => {
+    setToast(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3400);
+  }, []);
+
+  // ------------------------------------------------------------ polling
+
+  const lastEventKey = useRef("");
+  const lastBalKey = useRef("");
+  const prevHand = useRef<number[]>([]);
+  const houseThinking = useRef(false);
+  const finishing = useRef(false);
+  const starting = useRef(false);
+  const tableRef = useRef<TableState | null>(null);
+  const gameIdRef = useRef<BN | null>(gameId);
+  gameIdRef.current = gameId;
+
+  const refreshFunds = useCallback(async () => {
+    const [h, m] = await Promise.all([house.balance(), me.balance()]);
+    setFunds({ house: h, me: m });
+    return { house: h, me: m };
+  }, [house, me]);
+
+  useEffect(() => {
+    refreshFunds();
+  }, [refreshFunds]);
+
+  const describeEvent = useCallback(
+    (t: TableState) => {
+      const { mySeat: mine, oppName: opp } = seatRef.current;
+      const mineMove = t.lastSeat === mine;
+      const who = mineMove ? "You" : opp;
+      const slice = sol(t.slice);
+      const WHO = mineMove ? "YOU" : opp === "The House" ? "HOUSE" : "FRIEND";
+      const tick = (text: string, tone?: "up" | "down" | "gold") =>
+        setTape((x) => [...x, { id: ++logId.current, text, tone }].slice(-14));
+      if (t.lastKind === EVENT.DEALT) tick(`DEALT · ${t.shuffleSource === 1 ? "VRF SHUFFLE" : "BACKUP SHUFFLE"}`, "gold");
+      if (t.lastKind === EVENT.PLAY) {
+        const n = num(t.lastCard);
+        const moved = slice * t.lastCount;
+        if (forcedPicks(n) > 0 && t.lastCount)
+          tick(`PRICE SHOCK · ${WHO} ▸ ${SPECIAL_NAME[n].toUpperCase()} ${mineMove ? "▲ +" : "▼ −"}${fmt(moved)} SOL`, mineMove ? "up" : "down");
+        else tick(`${WHO} ▸ ${cardName(t.lastCard).toUpperCase()}${n === WHOT && t.called < 5 ? ` → ${SHAPE_LABEL[t.called].toUpperCase()}` : ""}`);
+        if (t.counts[t.lastSeat] === 1 && t.phase === PHASE.PLAY) tick(`LAST CARD · ${WHO}`, "gold");
+      }
+      if (t.lastKind === EVENT.DRAW) tick(`${WHO} ▸ MARKET${t.lastCount ? " +1" : " EMPTY"}`);
+      if (t.lastKind === EVENT.OFFER) tick(`${WHO} ▸ SELLS SEAT @ ${fmt(sol(t.offerAmount))}`, "gold");
+      if (t.lastKind === EVENT.REJECT) tick(`${WHO} ▸ NO DEAL`);
+      if (t.lastKind === EVENT.DEAL) tick(`${WHO} ▸ SEAT SOLD`, "gold");
+      if (t.lastKind === EVENT.DEALT) {
+        showBanner("Cards dealt", "Five each. Only you can see yours.", "gold", 1800);
+        addLog(`Deck shuffled by ${t.shuffleSource === 1 ? "MagicBlock VRF" : "the backup source"} and dealt`, undefined, true);
+        return;
+      }
+      if (t.lastKind === EVENT.PLAY) {
+        const n = num(t.lastCard);
+        addLog(`${who} played ${cardName(t.lastCard)}${t.called < 5 && n === WHOT ? `, asking for ${SHAPE_LABEL[t.called]}` : ""}`, undefined, true);
+        const picks = forcedPicks(n);
+        if (picks > 0) {
+          const victim = mineMove ? `${opp} picks` : "You pick";
+          const dir = mineMove ? "to you" : `to ${opp === "The House" ? "the House" : "your friend"}`;
+          showBanner(
+            `${SPECIAL_NAME[n]}!`,
+            t.lastCount ? `${victim} ${t.lastCount} · ${fmt(slice * t.lastCount)} SOL moves ${dir}` : "The market is empty, nothing to pick",
+            mineMove ? "good" : "bad",
+            2300,
+          );
+        } else if (n === 1 || n === 8) {
+          showBanner(`${SPECIAL_NAME[n]}!`, `${who} ${mineMove ? "play" : "plays"} again`, "plain", 1400);
+        } else if (n === WHOT && t.called < 5) {
+          showBanner("Whot!", `${who} ${mineMove ? "ask" : "asks"} for ${SHAPE_LABEL[t.called]}`, "gold", 1600);
+        }
+        if (t.counts[t.lastSeat] === 1 && t.phase === PHASE.PLAY) {
+          setTimeout(
+            () => showBanner("Last card!", mineMove ? "One more and the pot is yours" : `${opp} has one card left`, mineMove ? "gold" : "bad", 1800),
+            2400,
+          );
+        }
+        return;
+      }
+      if (t.lastKind === EVENT.DRAW) {
+        addLog(`${who} went to market${t.lastCount ? "" : ": the market is empty"}`, undefined, true);
+        if (!mineMove) showToast(`${opp} went to market`);
+        return;
+      }
+      if (t.lastKind === EVENT.OFFER) {
+        addLog(`${who} offered to sell ${mineMove ? "your" : "their"} seat for ${fmt(sol(t.offerAmount))} SOL`, undefined, true);
+        if (!mineMove) showBanner("Seat for sale", `${opp} wants to sell their seat`, "gold", 1800);
+        return;
+      }
+      if (t.lastKind === EVENT.REJECT) {
+        addLog(`${who} declined the seat sale`, undefined, true);
+        showBanner("No deal", mineMove ? "Play on" : `${opp} wants to play on`, "plain", 1600);
+        return;
+      }
+      if (t.lastKind === EVENT.DEAL) addLog(`${who} bought the seat`, undefined, true);
+    },
+    [addLog, showBanner, showToast],
+  );
+
+  const poll = useCallback(async () => {
+    if (!gameId) return;
+    const r = await me.fetchTable(gameId).catch(() => null);
+    if (!r || !gameIdRef.current || !gameIdRef.current.eq(gameId)) return;
+    const t = r.table;
+    tableRef.current = t;
+    setTable(t);
+    setOnEr(r.onEr);
+    const seat = Math.max(0, t.seats.findIndex((s) => s.equals(me.pk)));
+    const key = `${t.moves}-${t.lastKind}-${t.offerBy}`;
+    if (key !== lastEventKey.current && t.phase >= PHASE.PLAY) {
+      const first = lastEventKey.current === "";
+      lastEventKey.current = key;
+      if (!first) describeEvent(t);
+    }
+    // the stake chart: one point per change of your live stake
+    if (t.phase >= PHASE.PLAY) {
+      const potNow = sol(t.balances[0]) + sol(t.balances[1]);
+      const v = t.phase >= PHASE.DONE ? sol(t.payouts[seat]) : seatValue(potNow, sol(t.balances[seat]), t.counts[seat], t.counts[1 - seat]);
+      const bk = `${t.moves}-${v}-${t.phase >= PHASE.DONE}`;
+      if (bk !== lastBalKey.current) {
+        lastBalKey.current = bk;
+        setHistory((h) => {
+          if (h.length && h[h.length - 1].v === v) return h;
+          let label: string | undefined;
+          if (t.phase >= PHASE.DONE) label = t.endReason === ENDED.DEAL ? "cash-out" : "final";
+          else if (t.lastKind === EVENT.PLAY && forcedPicks(num(t.lastCard)) > 0) label = SPECIAL_NAME[num(t.lastCard)];
+          else if (t.lastKind === EVENT.DRAW && t.lastSeat === seat) label = "you went to market";
+          else if (t.lastKind === EVENT.DRAW) label = "they went to market";
+          else if (t.lastKind === EVENT.PLAY) label = t.lastSeat === seat ? "you played" : "they played";
+          return [...(h.length ? h : [{ v: sol(t.stake) }]), { v, label }];
+        });
+      }
+    }
+    if (r.onEr && t.phase >= PHASE.PLAY) {
+      const h = await me.readHand(gameId, seat);
+      if (h) {
+        const before = prevHand.current;
+        if (before.length && h.length > before.length) setFreshIdx(h.map((_, i) => i).slice(before.length));
+        prevHand.current = h;
+        setHand(h);
+      }
+    }
+  }, [gameId, me, describeEvent]);
+
+  useEffect(() => {
+    if (!gameId) return;
+    poll();
+    const iv = setInterval(poll, 1100);
+    return () => clearInterval(iv);
+  }, [gameId, poll]);
+
+  useEffect(() => {
+    if (!freshIdx.length) return;
+    const tm = setTimeout(() => setFreshIdx([]), 1600);
+    return () => clearTimeout(tm);
+  }, [freshIdx]);
+
+  // ------------------------------------------------------------ the House
+
+  useEffect(() => {
+    if (!gameId || !table || !onEr || !vsHouse || table.phase !== PHASE.PLAY || houseThinking.current) return;
+    const answerOffer = table.offerBy === 1;
+    const houseTurn = table.turn === BOT;
+    if (!answerOffer && !houseTurn) return;
+    houseThinking.current = true;
+    (async () => {
+      try {
+        await sleep(answerOffer ? 1400 : 1000);
+        const t = tableRef.current;
+        if (!t || t.phase !== PHASE.PLAY) return;
+        if (t.offerBy === 1) {
+          const pot = sol(t.balances[0]) + sol(t.balances[1]);
+          const yes = houseAccepts(pot - sol(t.offerAmount), pot, sol(t.balances[BOT]), t.counts[BOT], t.counts[1]);
+          await house.respond(gameId, yes);
+          return;
+        }
+        if (t.turn !== BOT) return;
+        const h = await house.readHand(gameId, BOT);
+        if (!h) return;
+        const mv = houseMove(h, t.top, t.called, t.counts[1]);
+        if (mv.kind === "play") await house.play(gameId, BOT, mv.index, mv.called);
+        else await house.draw(gameId, BOT);
+      } catch (e) {
+        addLog(`The House's move failed: ${errText(e)}`);
+      } finally {
+        houseThinking.current = false;
+        poll();
+      }
+    })();
+  }, [gameId, table, onEr, vsHouse, house, addLog, poll]);
+
+  // ------------------------------------------- friend game: start when seated
+
+  useEffect(() => {
+    if (!gameId || !table || vsHouse || mySeat !== 0 || starting.current) return;
+    if (table.phase !== PHASE.LOBBY || table.seats[1].equals(PublicKey.default)) return;
+    starting.current = true;
+    const id = gameId;
+    (async () => {
+      try {
+        showToast("Your friend joined. Dealing…");
+        setSetupStep(1);
+        if (await me.isOnBase(tablePda(id))) {
+          const del = await me.delegateAll(id);
+          addLog("Table, deck and hands sent to the private rollup", del[1]);
+        }
+        setSetupStep(2);
+        await me.sealAll(id);
+        addLog("Deck sealed for everyone. Each hand sealed for its owner.", undefined, true);
+        setSetupStep(3);
+        await me.requestShuffle(id);
+        addLog("Asked MagicBlock VRF for a shuffle", undefined, true);
+        const end = Date.now() + 25_000;
+        let dealt = false;
+        while (Date.now() < end) {
+          const r = await me.fetchTable(id);
+          if (r && r.table.phase >= PHASE.PLAY) {
+            dealt = true;
+            break;
+          }
+          await sleep(700);
+        }
+        if (!dealt) {
+          addLog("VRF was slow, using the backup shuffle (marked on the table)", undefined, true);
+          await me.shuffleBackup(id);
+        }
+      } catch (e) {
+        addLog(`Dealing failed, retrying: ${errText(e)}`);
+        await sleep(3000);
+      } finally {
+        setSetupStep(-1);
+        starting.current = false;
+        poll();
+      }
+    })();
+  }, [gameId, table, vsHouse, mySeat, me, addLog, showToast, poll]);
+
+  // ------------------------------------------------------- end of game
+
+  const settleGame = useCallback(async () => {
+    if (!gameId || finishing.current) return;
+    const { vsHouse: vh, mySeat: mine } = seatRef.current;
+    if (!vh && mine !== 0) return; // in a friend game, the table's opener pays out
+    finishing.current = true;
+    const runner = vh ? house : me;
+    const id = gameId;
+    const current = () => !!gameIdRef.current && gameIdRef.current.eq(id);
+    const note = (text: string, sig?: string, er?: boolean) => current() && addLog(text, sig, er);
+    try {
+      const t0 = tableRef.current;
+      if (t0 && t0.phase === PHASE.DONE && !(await runner.isOnBase(tablePda(id)))) {
+        const sig = await runner.finish(id);
+        note("Table, deck and both hands committed back to Solana", sig, true);
+        await runner.waitOnBase(tablePda(id));
+        await runner.waitOnBase(handPda(id, 0));
+      }
+      const r = await runner.fetchTable(id);
+      if (r && !r.onEr && r.table.phase === PHASE.DONE) {
+        const sig = await runner.settle(id, r.table);
+        if (current()) setPayoutSig(sig);
+        note("Paid out from the vault", sig);
+      }
+      await poll();
+      refreshFunds();
+    } catch (e) {
+      if (!current()) {
+        finishing.current = false;
+        return;
+      }
+      note(`Pay-out step failed, retrying: ${errText(e)}`);
+      setTimeout(() => {
+        finishing.current = false;
+        if (current()) settleGame();
+      }, 4000);
+      return;
+    }
+    finishing.current = false;
+  }, [gameId, house, me, addLog, poll, refreshFunds]);
+
+  useEffect(() => {
+    if (!table || !gameId) return;
+    if (table.phase === PHASE.DONE) {
+      const t = table;
+      const iWon = t.winner === mySeat;
+      const tone = t.endReason === ENDED.DEAL ? "gold" : iWon ? "good" : t.winner === NONE ? "plain" : "bad";
+      const title = t.endReason === ENDED.DEAL ? "Deal!" : iWon ? "Last card. You win!" : t.winner === NONE ? "A tie" : `${oppName} wins`;
+      if (!finishing.current) showBanner(title, "Paying out from the vault…", tone, 2400);
+      settleGame();
+    }
+    if (table.phase === PHASE.SETTLED && !oppHand) {
+      Promise.all([me.readHandBase(gameId, oppSeat), me.readHandBase(gameId, mySeat)]).then(([o, m]) => {
+        if (o) setOppHand(o);
+        if (m) setHand(m);
+      });
+    }
+  }, [table?.phase, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a friend game's opener keeps polling until paid; the guest sees SETTLED and reads hands
+  useEffect(() => {
+    if (table?.phase === PHASE.SETTLED && gameId) {
+      me.readHandBase(gameId, oppSeat).then((o) => o && setOppHand(o));
+    }
+  }, [table?.phase, gameId, oppSeat, me]);
+
+  // ------------------------------------------------- prepared House tables
+
+  // A table against the House is prepared in the background (opened,
+  // delegated, sealed) while you are not playing, so "Deal me in" only shuffles.
+  const prepared = useRef<{ id: BN; done: Promise<BN> } | null>(null);
+  const prepStep = useRef(0);
+  const stepSink = useRef<((i: number) => void) | null>(null);
+  const prepLogs = useRef<LogLine[]>([]);
+  const [prepReady, setPrepReady] = useState(false);
+
+  const prepareTable = useCallback((): Promise<BN> => {
+    if (prepared.current) return prepared.current.done;
+    const id = new BN(Math.floor(Math.random() * 2 ** 32));
+    prepLogs.current = [];
+    const note = (text: string, sig?: string, er?: boolean) => prepLogs.current.unshift({ id: ++logId.current, text, sig, er });
+    const step = (i: number) => {
+      prepStep.current = i;
+      stepSink.current?.(i);
+    };
+    const done = (async () => {
+      step(0);
+      const f = await refreshFunds();
+      if (f.house < STAKE_SOL + 0.05) throw new Error("The House wallet needs devnet SOL. See the box below.");
+      if (f.me < PLAYER_TOPUP_SOL * 0.6) note("The House topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
+      note(`Table #${id.toString()} opened. You and the House each staked ${STAKE_SOL} SOL`, await house.createAndJoin(id, lamports(STAKE_SOL), me));
+      step(1);
+      const del = await house.delegateAll(id);
+      note("Table, deck and hands sent to the private rollup", del[1]);
+      step(2);
+      await house.sealAll(id);
+      note("Deck sealed for everyone. Each hand sealed for its owner.", undefined, true);
+      step(3);
+      setPrepReady(true);
+      return id;
+    })();
+    prepared.current = { id, done };
+    done.catch(() => {
+      if (prepared.current && prepared.current.id.eq(id)) prepared.current = null;
+      setPrepReady(false);
+    });
+    return done;
+  }, [house, me, refreshFunds]);
+
+  const idle = (!gameId && !table) || table?.phase === PHASE.SETTLED;
+  useEffect(() => {
+    if (!idle || busy || pendingInvite || prepared.current || !funds || funds.house < STAKE_SOL + 0.1) return;
+    prepareTable().catch(() => undefined);
+  }, [idle, busy, funds, pendingInvite, prepareTable]);
+
+  // ------------------------------------------------------------ actions
+
+  const resetView = () => {
+    setGameId(null);
+    gameIdRef.current = null;
+    tableRef.current = null;
+    setTable(null);
+    setHand([]);
+    prevHand.current = [];
+    setOppHand(null);
+    setPayoutSig(null);
+    setLog([]);
+    setHistory([]);
+    setTape([]);
+    lastEventKey.current = "";
+    lastBalKey.current = "";
+    finishing.current = false;
+    starting.current = false;
+  };
+
+  const playHouse = async () => {
+    setBusy(true);
+    resetView();
+    setInviteLink(null);
+    localStorage.removeItem("lastcard-invite");
+    stepSink.current = setSetupStep;
+    setSetupStep(prepared.current ? prepStep.current : 0);
+    try {
+      const id = await prepareTable();
+      prepared.current = null;
+      setPrepReady(false);
+      setLog([...prepLogs.current]);
+      setSetupStep(3);
+      await house.requestShuffle(id);
+      addLog("Asked MagicBlock VRF for a shuffle", undefined, true);
+      localStorage.setItem("lastcard-game", id.toString());
+      const end = Date.now() + 25_000;
+      let dealt = false;
+      while (Date.now() < end) {
+        const r = await house.fetchTable(id);
+        if (r && r.table.phase >= PHASE.PLAY) {
+          dealt = true;
+          break;
+        }
+        await sleep(700);
+      }
+      if (!dealt) {
+        addLog("VRF was slow, using the backup shuffle (marked on the table)", undefined, true);
+        await house.shuffleBackup(id);
+      }
+      setGameId(id);
+      refreshFunds();
+    } catch (e) {
+      prepared.current = null;
+      showToast(errText(e));
+      addLog(`Setup failed: ${errText(e)}`);
+    } finally {
+      stepSink.current = null;
+      setSetupStep(-1);
+      setBusy(false);
+    }
+  };
+
+  /** Open a table for a friend: you take seat 0, and the link carries their test SOL. */
+  const playFriend = async () => {
+    setBusy(true);
+    resetView();
+    setSetupStep(0);
+    try {
+      const f = await refreshFunds();
+      if (f.house < STAKE_SOL + COURIER_SOL + 0.05) throw new Error("The House wallet needs devnet SOL. See the box below.");
+      if (f.me < PLAYER_TOPUP_SOL * 0.6) addLog("The House topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
+      const id = new BN(Math.floor(Math.random() * 2 ** 32));
+      addLog(`Table #${id.toString()} opened, you staked ${STAKE_SOL} SOL`, await me.createTable(id, lamports(STAKE_SOL)));
+      const courier = Keypair.generate();
+      addLog("Test SOL for your friend put in the invite link", await house.fund(courier.publicKey, lamports(COURIER_SOL)));
+      const base = `${window.location.origin}${window.location.pathname}`;
+      const test = window.location.search.includes("mock") ? "&mock" : "";
+      const link = `${base}?join=${id.toString()}${test}#k=${bs58.encode(courier.secretKey)}`;
+      setInviteLink(link);
+      localStorage.setItem("lastcard-invite", link);
+      localStorage.setItem("lastcard-game", id.toString());
+      setGameId(id);
+    } catch (e) {
+      showToast(errText(e));
+      addLog(`Setup failed: ${errText(e)}`);
+    } finally {
+      setSetupStep(-1);
+      setBusy(false);
+    }
+  };
+
+  /** Join a friend's table from an invite link, with your own wallet. */
+  const joinInvite = async () => {
+    if (!pendingInvite) return;
+    const { id, courier } = pendingInvite;
+    setBusy(true);
+    resetView();
+    try {
+      const r = await me.fetchTable(id);
+      if (!r) throw new Error("That table does not exist (yet). Ask your friend for a new link.");
+      const t = r.table;
+      const seated = t.seats[1].equals(me.pk);
+      if (!seated) {
+        if (!t.seats[1].equals(PublicKey.default)) throw new Error("Someone already took that seat.");
+        const need = STAKE_SOL + 0.01;
+        if ((await me.balance()) < need) {
+          if (!courier) throw new Error("This link has no test SOL in it. Ask your friend for a new link.");
+          const c = new LcClient(courier);
+          const cb = await c.balance();
+          if (cb < need) throw new Error("The test SOL in this link was already used.");
+          addLog("Test SOL from the invite moved to your own wallet", await c.fund(me.pk, lamports(cb - 0.00001)));
+        }
+        addLog(`You joined table #${id.toString()} and staked ${STAKE_SOL} SOL`, await me.join(id));
+      }
+      localStorage.setItem("lastcard-game", id.toString());
+      window.history.replaceState(null, "", window.location.pathname);
+      setPendingInvite(null);
+      setGameId(id);
+      showToast("You're in. Your friend's browser deals the cards.");
+    } catch (e) {
+      showToast(errText(e));
+      addLog(`Join failed: ${errText(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const myTurn = !!table && table.phase === PHASE.PLAY && table.turn === mySeat && onEr;
+
+  const playCard = async (i: number, called = NONE) => {
+    if (!gameId || !table || !myTurn || busy) return;
+    const c = hand[i];
+    if (!canPlay(c, table.top, table.called)) {
+      showToast(num(table.top) === WHOT ? `Play a ${SHAPE_LABEL[table.called]} or a Whot` : "Match the shape or the number");
+      return;
+    }
+    if (num(c) === WHOT && called === NONE) {
+      setWhotFor(i);
+      return;
+    }
+    setBusy(true);
+    try {
+      await me.play(gameId, mySeat, i, called);
+      await poll();
+    } catch (e) {
+      showToast(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goToMarket = async () => {
+    if (!gameId || !myTurn || busy) return;
+    setBusy(true);
+    try {
+      await me.draw(gameId, mySeat);
+      await poll();
+    } catch (e) {
+      showToast(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendOffer = async () => {
+    if (!gameId || !table) return;
+    setBusy(true);
+    try {
+      await me.offer(gameId, lamports(offerShare));
+      showToast(`Seat offered. ${oppName} is pricing it…`);
+      await poll();
+    } catch (e) {
+      showToast(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const answerOffer = async (accept: boolean) => {
+    if (!gameId) return;
+    setBusy(true);
+    try {
+      await me.respond(gameId, accept);
+      await poll();
+    } catch (e) {
+      showToast(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tryPeek = async () => {
+    if (!gameId) return;
+    const h = await me.readHand(gameId, oppSeat).catch(() => null);
+    if (h) {
+      showToast("The rollup showed the hand. Privacy is NOT working.");
+      addLog(`Peek at ${oppName}'s hand: the rollup showed it (unexpected)`);
+    } else {
+      showBanner("Refused", "The private rollup only shows a hand to its owner", "plain", 2200);
+      addLog(`You tried to read ${oppName === "The House" ? "the House's" : "your friend's"} hand: the private rollup refused`, undefined, true);
+    }
+  };
+
+  const airdrop = async () => {
+    setBusy(true);
+    try {
+      const { Connection, LAMPORTS_PER_SOL } = await import("@solana/web3.js");
+      const c = new Connection("https://api.devnet.solana.com", "confirmed");
+      const sig = await c.requestAirdrop(house.pk, LAMPORTS_PER_SOL);
+      await c.confirmTransaction(sig, "confirmed");
+      addLog("Free devnet SOL received from the Solana faucet", sig);
+      await refreshFunds();
+    } catch {
+      showToast("The free faucet is busy right now. Use the Solana faucet link instead.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const leaveTable = () => {
+    localStorage.removeItem("lastcard-game");
+    resetView();
+  };
+
+  const copyInvite = async () => {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      showToast("Invite link copied. Send it to your friend.");
+    } catch {
+      showToast("Copy the link from the box.");
+    }
+  };
+
+  // ------------------------------------------------------------ view
+
+  const pot = table ? sol(table.balances[0]) + sol(table.balances[1]) : 0;
+  const ended = !!table && table.phase >= PHASE.DONE;
+  const myBal = table ? sol(ended ? table.payouts[mySeat] : table.balances[mySeat]) : 0;
+  const oppBal = table ? sol(ended ? table.payouts[oppSeat] : table.balances[oppSeat]) : 0;
+  const myShare = pot ? (myBal / pot) * 100 : 50;
+  const myQuote = table ? (ended ? myBal : seatValue(pot, myBal, table.counts[mySeat], table.counts[oppSeat])) : 0;
+  const oppQuote = table ? (ended ? oppBal : seatValue(pot, oppBal, table.counts[oppSeat], table.counts[mySeat])) : 0;
+  const playing = !!table && table.phase === PHASE.PLAY;
+  const over = ended;
+  const settled = !!table && table.phase === PHASE.SETTLED;
+  const lobby = !!table && table.phase < PHASE.PLAY;
+  const lowHouse = funds !== null && funds.house < STAKE_SOL + 0.1 && !playing;
+  const theirOffer = playing && table!.offerBy === oppSeat;
+
+  useEffect(() => {
+    if (table && table.phase === PHASE.PLAY && table.offerBy === NONE) setOfferShare(Number(myQuote.toFixed(4)));
+  }, [table?.offerBy, table?.phase, table?.moves]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tip = (() => {
+    if (!table || !myTurn) return null;
+    const pile =
+      num(table.top) === WHOT && table.called < 5
+        ? `a ${SHAPE_LABEL[table.called]} (the Whot asked for it)`
+        : `a ${SHAPE_LABEL[table.top >> 5]} or a ${num(table.top)}`;
+    const ok = hand.filter((c) => canPlay(c, table.top, table.called));
+    if (!ok.length && table.deckLeft === 0)
+      return `Tip: you need ${pile} and the market is empty. Going to market now ends the game: the lower hand total wins.`;
+    if (!ok.length) return `Tip: you need ${pile}. You have none, so click Go to market to take a card.`;
+    const hurt = ok.find((c) => [2, 5, 14].includes(num(c)));
+    if (hurt) return `Tip: your ${cardName(hurt)} makes ${oppName === "The House" ? "the House" : "your friend"} pick cards, and moves SOL to you.`;
+    if (hand.length === 2) return "Tip: play one more and you're on your last card.";
+    return `Tip: you need ${pile}. Click a glowing card to play it.`;
+  })();
+
+  const status = (() => {
+    if (pendingInvite) return `Your friend invited you to table #${pendingInvite.id.toString()}.`;
+    if (setupStep >= 0) return SETUP_STEPS[setupStep] + "…";
+    if (!table) return "Two hands. One pot. The first to play their last card takes it.";
+    if (lobby && !vsHouse && table.seats[1].equals(PublicKey.default)) return "Waiting for your friend to open the invite link…";
+    if (lobby) return "Dealing…";
+    if (playing) {
+      if (table.offerBy === mySeat) return `${oppName} is pricing your seat…`;
+      if (theirOffer) return `${oppName} wants to sell their seat. Buy it or decline.`;
+      return table.turn === mySeat ? "Your turn. Match the shape or the number, or go to market." : `${oppName} is playing…`;
+    }
+    if (table.phase === PHASE.DONE) return "Game over. Sending everything back to Solana…";
+    return "Paid out. Both hands are now public on Solana.";
+  })();
+
+  const verdict = (() => {
+    if (!table || !over) return null;
+    const mine = sol(table.payouts[mySeat]);
+    const profit = mine - STAKE_SOL;
+    if (table.endReason === ENDED.DEAL)
+      return { tone: "gold", title: `Seat sold. You left with ${fmt(mine)} SOL`, sub: `${profit >= 0 ? "+" : ""}${fmt(profit)} SOL on your ${STAKE_SOL} stake. ${oppName} took ${fmt(sol(table.payouts[oppSeat]))}.` };
+    if (table.winner === mySeat)
+      return { tone: "good", title: `You won ${fmt(mine)} SOL`, sub: `${table.endReason === ENDED.MARKET ? "The market ran out and your hand was lower." : "You played your last card first."} That's +${fmt(profit)} SOL on your stake.` };
+    if (table.winner === oppSeat)
+      return { tone: "bad", title: `${oppName} won the pot`, sub: `${table.endReason === ENDED.MARKET ? `The market ran out and ${oppName === "The House" ? "the House's" : "your friend's"} hand was lower.` : `${oppName} played ${oppName === "The House" ? "its" : "their"} last card first.`} You lost your ${STAKE_SOL} SOL stake.` };
+    return { tone: "plain", title: "A tie", sub: "Equal hand totals. Each side kept its live stake." };
+  })();
+
+  const home = !table && !pendingInvite && setupStep < 0 && !gameId;
+  const showStart = (!table || over || (lobby && vsHouse && !busy)) && setupStep < 0 && !pendingInvite;
+
+  return (
+    <div className="app">
+      <div className="backdrop" aria-hidden />
+      <header className="top">
+        <div className="brand" onClick={() => !playing && !busy && leaveTable()} role="button" title="Home">
+          <div className="logo">
+            <ShapeIcon s={1} size={18} />
+          </div>
+          <div>
+            <h1>Last Card</h1>
+            <p>Hidden hands. Real stakes. On MagicBlock.</p>
+          </div>
+        </div>
+        <div className="top-right">
+          <button className="ghost" onClick={() => setShowRules((v) => !v)}>
+            How to play
+          </button>
+        </div>
+      </header>
+
+      <Ticker
+        items={
+          tape.length
+            ? tape
+            : [
+                { id: 1, text: "PRICE SHOCK · HOUSE ▸ PICK TWO ▼ −0.0100 SOL", tone: "down" as const },
+                { id: 2, text: "YOU ▸ WHOT 20 → STAR" },
+                { id: 3, text: "DEALT · VRF SHUFFLE", tone: "gold" as const },
+                { id: 4, text: "YOU ▸ PICK THREE ▲ +0.0150 SOL", tone: "up" as const },
+                { id: 5, text: "FRIEND ▸ SELLS SEAT @ 0.0420", tone: "gold" as const },
+                { id: 6, text: "HOUSE ▸ MARKET +1" },
+                { id: 7, text: "LAST CARD · YOU", tone: "gold" as const },
+              ]
+        }
+        live={tape.length > 0}
+      />
+
+      {home && (
+        <section className="home">
+          <div className="home-hero">
+            <div className="home-copy">
+              <div className="eyebrow">
+                <span className="dot-live" /> Live on Solana devnet · MagicBlock Private Ephemeral Rollup
+              </div>
+              <h2>
+                Every hand is a position. <em>Trade it.</em>
+              </h2>
+              <p className="lede">
+                Each seat at a Last Card table has a live price. Cards are how you move it: a Pick Two knocks your rival's price down, a Whot
+                swings the table, and you can sell your seat at any moment. Go out first and you take the whole table.
+              </p>
+              <div className="home-cta">
+                <button className="primary big" disabled={busy} onClick={playHouse}>
+                  Trade against the House
+                </button>
+                <button className="secondary big" disabled={busy} onClick={playFriend}>
+                  Challenge a friend
+                </button>
+                {prepReady && <span className="chip live">table ready</span>}
+              </div>
+              <div className="fine">Hands sealed in MagicBlock's private rollup · deck dealt by VRF · free devnet test SOL · no wallet extension</div>
+            </div>
+            <div className="home-art">
+              <DemoBoard />
+            </div>
+          </div>
+
+          <div className="features">
+            <div className="feature">
+              <div className="f-icon">
+                <ShapeIcon s={3} size={18} />
+              </div>
+              <h3>A private position</h3>
+              <p>Your hand is its own account in MagicBlock's TEE rollup. Only you can read it, so nobody can trade against what you hold. Try to peek: the rollup refuses.</p>
+            </div>
+            <div className="feature">
+              <div className="f-icon">
+                <ShapeIcon s={4} size={18} />
+              </div>
+              <h3>A fair deal, provably</h3>
+              <p>MagicBlock VRF shuffles all 54 cards. The draw pile is sealed for everyone, even the host, so no one can rig the market.</p>
+            </div>
+            <div className="feature">
+              <div className="f-icon">
+                <ShapeIcon s={1} size={18} />
+              </div>
+              <h3>Price shocks and exits</h3>
+              <p>Pick Two, Pick Three and General Market move real SOL between seats. Sell your seat whenever the price is right, or hold for the table.</p>
+            </div>
+          </div>
+
+          <div className="steps">
+            <div>
+              <span className="n">1</span> Buy a seat for {STAKE_SOL} SOL
+            </div>
+            <div>
+              <span className="n">2</span> VRF deals five sealed cards
+            </div>
+            <div>
+              <span className="n">3</span> Play cards to move the price
+            </div>
+            <div>
+              <span className="n">4</span> Sell your seat, or go out first and take the table
+            </div>
+          </div>
+        </section>
+      )}
+
+      {showRules && (
+        <section className="panel rules">
+          <ol>
+            <li>Both sides stake {STAKE_SOL} SOL. Five cards each, shuffled by MagicBlock VRF.</li>
+            <li>Play a card that matches the top card's shape or number. No match? Go to market and pick one.</li>
+            <li>
+              Specials: <b>1</b> Hold On (play again) · <b>2</b> Pick Two · <b>5</b> Pick Three · <b>8</b> Suspension · <b>14</b> General Market (they pick 1) · <b>20</b> Whot (play on anything, ask for a shape).
+            </li>
+            <li>Every card your opponent is forced to pick moves {fmt(STAKE_SOL / 10)} SOL of their stake to you.</li>
+            <li>Your seat has a live price. Sell it at any time: if the other side buys, the vault pays the split right away.</li>
+            <li>First to play their last card takes the whole table. If the market runs out, the lower hand total wins.</li>
+          </ol>
+        </section>
+      )}
+
+      {!home && (
+      <section className="statusbar">
+        <span>{status}</span>
+        {prepReady && (!table || over) && setupStep < 0 && !pendingInvite && <span className="chip live">House table ready</span>}
+        {table && table.shuffleSource > 0 && <span className="chip">{table.shuffleSource === 1 ? "Shuffled by VRF" : "Backup shuffle"}</span>}
+        {pendingInvite && (
+          <button className="primary" disabled={busy} onClick={joinInvite}>
+            {busy ? "Joining…" : `Join and stake ${STAKE_SOL} SOL`}
+          </button>
+        )}
+        {showStart && (
+          <>
+            <button className="secondary" disabled={busy} onClick={playFriend}>
+              Challenge a friend
+            </button>
+            <button className="primary" disabled={busy} onClick={playHouse}>
+              {table ? "New table vs the House" : "Trade against the House"}
+            </button>
+          </>
+        )}
+        {playing && vsHouse && (
+          <button className="ghost" onClick={leaveTable} title="Stop this game and go back to the home page">
+            Leave
+          </button>
+        )}
+      </section>
+      )}
+
+      {inviteLink && !vsHouse && table && table.phase === PHASE.LOBBY && mySeat === 0 && (
+        <section className="panel invite">
+          <div>Send this link to your friend. It carries {COURIER_SOL} test SOL for their stake. The game starts when they join.</div>
+          <code>{inviteLink}</code>
+          <button className="secondary" onClick={copyInvite}>
+            Copy invite link
+          </button>
+        </section>
+      )}
+
+      {setupStep >= 0 && (
+        <section className="panel setup">
+          {SETUP_STEPS.map((s, i) => (
+            <div key={s} className={`step ${i < setupStep ? "done" : i === setupStep ? "now" : ""}`}>
+              <span className="dot" />
+              {s}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {table && table.phase >= PHASE.PLAY && (
+        <main className="table">
+          <section className="market">
+            <div className="quotes">
+              <div className="q">
+                <span className="q-label">YOUR SEAT</span>
+                <span className="q-price">{myQuote.toFixed(4)}</span>
+                <span className={`tick ${myQuote >= sol(table.stake) ? "up" : "down"}`}>
+                  {myQuote >= sol(table.stake) ? "▲" : "▼"} {Math.abs(((myQuote - sol(table.stake)) / sol(table.stake)) * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="q">
+                <span className="q-label">{oppName === "The House" ? "HOUSE SEAT" : "FRIEND'S SEAT"}</span>
+                <span className="q-price dim">{oppQuote.toFixed(4)}</span>
+                <span className={`tick ${oppQuote >= sol(table.stake) ? "up" : "down"}`}>
+                  {oppQuote >= sol(table.stake) ? "▲" : "▼"} {Math.abs(((oppQuote - sol(table.stake)) / sol(table.stake)) * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="q">
+                <span className="q-label">TABLE VALUE</span>
+                <span className="q-price dim">{fmt(pot)}</span>
+                <span className="tick">SOL</span>
+              </div>
+              <div className="q">
+                <span className="q-label">CARDS LEFT</span>
+                <span className="q-price dim">
+                  {table.counts[mySeat]} · {table.counts[oppSeat]}
+                </span>
+                <span className="tick">you · them</span>
+              </div>
+            </div>
+            <div className="money">
+              <StakeChart points={history} start={sol(table.stake)} pot={pot} oppQuote={oppQuote} oppLabel={oppName === "The House" ? "House" : "Friend"} />
+              <div className="pot">
+                <div className="meter">
+                  <div className="me" style={{ width: `${myShare}%` }} />
+                </div>
+                <div className="pot-foot">
+                  <span>You hold {fmt(myBal)}</span>
+                  <span>{over ? "final split" : `price shock: ${fmt(sol(table.slice))} per card picked`}</span>
+                  <span>
+                    {oppName === "The House" ? "House" : "Friend"} holds {fmt(oppBal)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {settled && gameId && (
+              <div className="verify">
+                <div className="verify-title">Verify this game on Solana</div>
+                <div className="verify-grid">
+                  <a href={explorerAddr(PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">Program ↗</a>
+                  <a href={explorerAddr(tablePda(gameId).toBase58())} target="_blank" rel="noreferrer">Table account ↗</a>
+                  <a href={explorerAddr(handPda(gameId, 0).toBase58())} target="_blank" rel="noreferrer">Hand, seat 1 ↗</a>
+                  <a href={explorerAddr(handPda(gameId, 1).toBase58())} target="_blank" rel="noreferrer">Hand, seat 2 ↗</a>
+                  {payoutSig && <a href={explorerTx(payoutSig)} target="_blank" rel="noreferrer">Payout transaction ↗</a>}
+                  <span>Shuffle: {table.shuffleSource === 1 ? "MagicBlock VRF" : "backup (rollup clock)"}</span>
+                </div>
+                <div className="muted small">Both hands were private during play. They were committed back to Solana when the game ended, so anyone can now read them and check the result.</div>
+              </div>
+            )}
+            {verdict && (
+              <div className={`verdict ${verdict.tone}`}>
+                <h2>{verdict.title}</h2>
+                <p>{verdict.sub}</p>
+                <p className="muted small">
+                  {settled ? "Paid out automatically from the vault." : "Paying out…"}
+                  {payoutSig && (
+                    <>
+                      {" "}
+                      <a href={explorerTx(payoutSig)} target="_blank" rel="noreferrer">
+                        See the payout ↗
+                      </a>
+                    </>
+                  )}
+                </p>
+              </div>
+            )}
+            {theirOffer && (
+              <div className="incoming">
+                <span>
+                  {oppName} wants to sell their seat: they leave with <b>{fmt(sol(table.offerAmount))}</b>, you take the table and <b>{fmt(pot - sol(table.offerAmount))}</b> SOL.
+                </span>
+                <button className="primary" disabled={busy} onClick={() => answerOffer(true)}>
+                  Buy their seat
+                </button>
+                <button className="secondary" disabled={busy} onClick={() => answerOffer(false)}>
+                  Decline
+                </button>
+              </div>
+            )}
+            {playing && (
+              <div className="sell">
+                <span className="muted small">Sell your seat for</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={pot}
+                  step={0.001}
+                  value={offerShare}
+                  onChange={(e) => setOfferShare(Number(e.target.value))}
+                  disabled={table.offerBy !== NONE}
+                />
+                <span className="mono">{fmt(offerShare)} SOL</span>
+                <button className="secondary" disabled={busy || table.offerBy !== NONE} onClick={sendOffer}>
+                  {table.offerBy === mySeat ? "Waiting…" : "Sell"}
+                </button>
+                <span className="muted small">your quote is {fmt(myQuote)}</span>
+              </div>
+            )}
+          </section>
+
+          <div className="seat opp">
+            <div className="seat-head">
+              <span className="who">{oppName}</span>
+              <span className="mono">{fmt(oppBal)} SOL</span>
+              <span className="muted">{table.counts[oppSeat]} cards</span>
+              {playing && table.turn === oppSeat && <span className="chip live">playing</span>}
+            </div>
+            <div className="fan">
+              {oppHand && over
+                ? oppHand.map((c, i) => <Card key={i} c={c} small />)
+                : Array.from({ length: table.counts[oppSeat] }, (_, i) => <CardBack key={i} small />)}
+            </div>
+            {playing && (
+              <button className="link" onClick={tryPeek}>
+                Try to see {oppName === "The House" ? "the House's" : "your friend's"} hand
+              </button>
+            )}
+            {over && oppHand && (
+              <div className="muted small">
+                {oppHand.length === 0
+                  ? `${oppName} played all ${oppName === "The House" ? "its" : "their"} cards.`
+                  : `${oppName === "The House" ? "The House's" : "Your friend's"} hand, revealed from Solana after the game. Total ${handTotal(oppHand)}.`}
+              </div>
+            )}
+          </div>
+
+          <div className="middle">
+            <div className="pile">
+              <div className="market">
+                <CardBack label={String(table.deckLeft)} />
+                <span className="muted small">market</span>
+              </div>
+              <div className="top-card" key={`${table.moves}-${table.top}`}>
+                {table.top !== NONE && <Card c={table.top} />}
+                {table.top !== NONE && num(table.top) === WHOT && table.called < 5 ? (
+                  <span className="asks small">
+                    asks for <ShapeIcon s={table.called} size={13} /> {SHAPE_LABEL[table.called]}
+                  </span>
+                ) : (
+                  <span className="muted small">on the pile</span>
+                )}
+              </div>
+            </div>
+
+          </div>
+
+          <div className="seat you">
+            <div className="seat-head">
+              <span className="who">You</span>
+              <span className="mono">{fmt(myBal)} SOL</span>
+              <span className="muted">{hand.length} cards</span>
+              {myTurn && <span className="chip live gold">your turn</span>}
+            </div>
+            <div className="fan hand">
+              {hand.map((c, i) => (
+                <Card
+                  key={`${i}-${c}`}
+                  c={c}
+                  playable={myTurn && canPlay(c, table.top, table.called)}
+                  dim={myTurn && !canPlay(c, table.top, table.called)}
+                  fresh={freshIdx.includes(i)}
+                  onClick={myTurn && !busy ? () => playCard(i) : undefined}
+                />
+              ))}
+            </div>
+            {myTurn && tip && <div className="tip">{tip}</div>}
+            {playing && (
+              <div className="actions">
+                <button className="secondary" disabled={!myTurn || busy} onClick={goToMarket}>
+                  Go to market
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
+
+      {whotFor !== null && (
+        <div className="modal" onClick={() => setWhotFor(null)}>
+          <div className="panel pick" onClick={(e) => e.stopPropagation()}>
+            <h3>Whot! Ask for a shape</h3>
+            <div className="shapes">
+              {[0, 1, 2, 3, 4].map((s) => (
+                <button
+                  key={s}
+                  onClick={() => {
+                    const i = whotFor;
+                    setWhotFor(null);
+                    playCard(i, s);
+                  }}
+                >
+                  <ShapeIcon s={s} size={34} />
+                  <span>{SHAPE_LABEL[s]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lowHouse && !pendingInvite && (!table || vsHouse) && (
+        <section className="panel fund">
+          <div>
+            This browser's House wallet needs free devnet test SOL ({funds ? fmt(funds.house) : 0} now). It opens tables and tops up players. Click the button, or paste this in a terminal:
+          </div>
+          <code>{`solana transfer ${house.pk.toBase58()} ${HOUSE_FUND_SOL} --allow-unfunded-recipient`}</code>
+          <div className="fund-actions">
+            <button className="primary" disabled={busy} onClick={airdrop}>
+              Get free test SOL
+            </button>
+            <a href="https://faucet.solana.com" target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(house.pk.toBase58())}>
+              Or use the Solana faucet (address copied) ↗
+            </a>
+            <button className="ghost" onClick={refreshFunds}>
+              Check again
+            </button>
+          </div>
+        </section>
+      )}
+
+      {!home && (
+      <section className="panel activity">
+        <h3>On-chain activity</h3>
+        {log.length === 0 && <div className="muted small">Nothing yet.</div>}
+        {log.slice(0, 14).map((l) => (
+          <div key={l.id} className="logline">
+            <span>{l.text}</span>
+            {l.sig ? (
+              <a className="mono" href={explorerTx(l.sig)} target="_blank" rel="noreferrer">
+                {short(l.sig)} ↗
+              </a>
+            ) : l.er ? (
+              <span className="mono muted">private rollup</span>
+            ) : null}
+          </div>
+        ))}
+      </section>
+      )}
+
+      <footer className="foot muted small">
+        Program{" "}
+        <a className="mono" href={explorerAddr(PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
+          {short(PROGRAM_ID.toBase58())}
+        </a>{" "}
+        · Solana devnet · MagicBlock private ephemeral rollup (TEE) · VRF
+        {gameId && <> · table #{gameId.toString()}</>}
+      </footer>
+
+      {banner && (
+        <div className={`flash ${banner.tone}`} key={banner.id}>
+          <div className="flash-title">{banner.title}</div>
+          {banner.sub && <div className="flash-sub">{banner.sub}</div>}
+        </div>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
