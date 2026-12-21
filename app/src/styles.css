@@ -559,3 +559,9 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 .btn-link { display: inline-block; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); }
 .pick p { line-height: 1.5; }
 @media (max-width: 720px) { .wallet-btn { font-size: 12px; padding: 6px 10px; } }
+
+.explain { font-size: 15px; font-weight: 500; color: var(--text); margin: 6px 0 10px; max-width: 560px; }
+.home .stakes { margin: 14px 0 0; transform: scale(0.94); transform-origin: left center; opacity: 0.85; }
+.ticker.example { opacity: 0.55; }
+.ticker.example .ticker-tag { color: var(--muted); }
+.price-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
