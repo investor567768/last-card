@@ -52,7 +52,7 @@ function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up
 }
 
 const bs58 = utils.bytes.bs58;
-const BOT = 0; // in a game against the computer, the computer sits in seat 0
+const BOT = 0; // in a game against the House, the House sits in seat 0
 const COURIER_SOL = 0.035; // test SOL carried to a friend inside the invite link
 const STAKES = [0.01, 0.05, 0.1, 0.25]; // what a player can put on a seat
 const HOUSE_MAX_STAKE = 0.05; // the shared demo House matches stakes up to this
@@ -169,7 +169,7 @@ export default function App() {
   const vsHouse = !table || table.host.equals(house.pk);
   const mySeat = table ? Math.max(0, table.seats.findIndex((s) => s.equals(me.pk))) : 1;
   const oppSeat = 1 - mySeat;
-  const oppName = vsHouse ? "The computer" : "Your friend";
+  const oppName = vsHouse ? "The House" : "Your friend";
   const seatRef = useRef({ mySeat, oppSeat, oppName, vsHouse });
   seatRef.current = { mySeat, oppSeat, oppName, vsHouse };
 
@@ -256,7 +256,7 @@ export default function App() {
         return;
       }
       if (needSol <= STAKE_SOL + 0.02) {
-        note("The computer topped up your seat with devnet SOL", await house.fund(me.pk, lamports(Math.max(short, PLAYER_TOPUP_SOL - have))));
+        note("The House topped up your seat with devnet SOL", await house.fund(me.pk, lamports(Math.max(short, PLAYER_TOPUP_SOL - have))));
         return;
       }
       throw new Error("Connect a wallet to stake more than 0.01 SOL.");
@@ -287,7 +287,7 @@ export default function App() {
       const mineMove = t.lastSeat === mine;
       const who = mineMove ? "You" : opp;
       const slice = sol(t.slice);
-      const WHO = mineMove ? "YOU" : opp === "The computer" ? "COMPUTER" : "FRIEND";
+      const WHO = mineMove ? "YOU" : opp === "The House" ? "HOUSE" : "FRIEND";
       const tick = (text: string, tone?: "up" | "down" | "gold") =>
         setTape((x) => [...x, { id: ++logId.current, text, tone }].slice(-14));
       if (t.lastKind === EVENT.DEALT) tick(`DEALT · ${t.shuffleSource === 1 ? "VRF SHUFFLE" : "BACKUP SHUFFLE"}`, "gold");
@@ -314,7 +314,7 @@ export default function App() {
         const picks = forcedPicks(n);
         if (picks > 0) {
           const victim = mineMove ? `${opp} picks` : "You pick";
-          const dir = mineMove ? "to you" : `to ${opp === "The computer" ? "the computer" : "your friend"}`;
+          const dir = mineMove ? "to you" : `to ${opp === "The House" ? "the House" : "your friend"}`;
           showBanner(
             `${SPECIAL_NAME[n]}!`,
             t.lastCount ? `${victim} ${t.lastCount} · ${fmt(slice * t.lastCount)} SOL moves ${dir}` : "The market is empty, nothing to pick",
@@ -412,7 +412,7 @@ export default function App() {
     return () => clearTimeout(tm);
   }, [freshIdx]);
 
-  // ------------------------------------------------------------ the computer
+  // ------------------------------------------------------------ the House
 
   useEffect(() => {
     if (!gameId || !table || !onEr || !vsHouse || table.phase !== PHASE.PLAY || houseThinking.current) return;
@@ -438,7 +438,7 @@ export default function App() {
         if (mv.kind === "play") await house.play(gameId, BOT, mv.index, mv.called);
         else await house.draw(gameId, BOT);
       } catch (e) {
-        addLog(`The computer's move failed: ${errText(e)}`);
+        addLog(`The House's move failed: ${errText(e)}`);
       } finally {
         houseThinking.current = false;
         poll();
@@ -561,7 +561,7 @@ export default function App() {
 
   // ------------------------------------------------- prepared House tables
 
-  // A table against the computer is prepared in the background (opened,
+  // A table against the House is prepared in the background (opened,
   // delegated, sealed) while you are not playing, so "Deal me in" only shuffles.
   const prepared = useRef<{ id: BN; done: Promise<BN> } | null>(null);
   const prepStep = useRef(0);
@@ -604,9 +604,9 @@ export default function App() {
     const done = (async () => {
       step(0);
       const f = await refreshFunds();
-      if (f.house < STAKE_SOL + 0.05) throw new Error("The computer wallet needs devnet SOL. See the box below.");
-      if (f.me < PLAYER_TOPUP_SOL * 0.6) note("The computer topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
-      note(`Table #${id.toString()} opened. You and the computer each staked ${STAKE_SOL} SOL`, await house.createAndJoin(id, lamports(STAKE_SOL), me));
+      if (f.house < STAKE_SOL + 0.05) throw new Error("The House wallet needs devnet SOL. See the box below.");
+      if (f.me < PLAYER_TOPUP_SOL * 0.6) note("The House topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
+      note(`Table #${id.toString()} opened. You and the House each staked ${STAKE_SOL} SOL`, await house.createAndJoin(id, lamports(STAKE_SOL), me));
       step(1);
       const del = await house.delegateAll(id);
       note("Table, deck and hands sent to the private rollup", del[1]);
@@ -626,7 +626,7 @@ export default function App() {
     return done;
   }, [house, me, refreshFunds]);
 
-  // Only after a finished game against the computer: visitors who just look around
+  // Only after a finished game against the House: visitors who just look around
   // should not lock the shared House's SOL in tables nobody plays.
   // Start preparing once the visitor shows intent (scrolls, taps or types), so
   // the table is usually ready by the time they press the button.
@@ -684,7 +684,7 @@ export default function App() {
         const f = await refreshFunds();
         if (f.house < stake + 0.03) throw new Error("The demo House can't match that stake right now. Try 0.01.");
         await fundSeat(stake + 0.01, addLog);
-        addLog(`Table #${id.toString()} opened. You and the computer each staked ${stake} SOL`, await house.createAndJoin(id, lamports(stake), me));
+        addLog(`Table #${id.toString()} opened. You and the House each staked ${stake} SOL`, await house.createAndJoin(id, lamports(stake), me));
         setSetupStep(1);
         const del = await house.delegateAll(id);
         addLog("Table, deck and hands sent to the private rollup", del[1]);
@@ -876,7 +876,7 @@ export default function App() {
       addLog(`Peek at ${oppName}'s hand: the rollup showed it (unexpected)`);
     } else {
       showBanner("Refused", "The private rollup only shows a hand to its owner", "plain", 2200);
-      addLog(`You tried to read ${oppName === "The computer" ? "the computer's" : "your friend's"} hand: the private rollup refused`, undefined, true);
+      addLog(`You tried to read ${oppName === "The House" ? "the House's" : "your friend's"} hand: the private rollup refused`, undefined, true);
     }
   };
 
@@ -918,7 +918,7 @@ export default function App() {
   const myBal = table ? sol(ended ? table.payouts[mySeat] : table.balances[mySeat]) : 0;
   const oppBal = table ? sol(ended ? table.payouts[oppSeat] : table.balances[oppSeat]) : 0;
   const myShare = pot ? (myBal / pot) * 100 : 50;
-  // the computer buys your seat when it keeps at least 5% more than its own quote
+  // the House buys your seat when it keeps at least 5% more than its own quote
   const buyLimitOf = (t: TableState | null) => {
     if (!t) return 0;
     const p = sol(t.balances[0]) + sol(t.balances[1]);
@@ -951,7 +951,7 @@ export default function App() {
       return `Tip: you need ${pile} and the market is empty. Going to market now ends the game: the lower hand total wins.`;
     if (!ok.length) return `Tip: you need ${pile}. You have none, so click Go to market to take a card.`;
     const hurt = ok.find((c) => [2, 5, 14].includes(num(c)));
-    if (hurt) return `Tip: your ${cardName(hurt)} makes ${oppName === "The computer" ? "the computer" : "your friend"} pick cards, and moves SOL to you.`;
+    if (hurt) return `Tip: your ${cardName(hurt)} makes ${oppName === "The House" ? "the House" : "your friend"} pick cards, and moves SOL to you.`;
     if (hand.length === 2) return "Tip: play one more and you're on your last card.";
     return `Tip: you need ${pile}. Click a glowing card to play it.`;
   })();
@@ -985,7 +985,7 @@ export default function App() {
     if (table.winner === mySeat)
       return { tone: "good", title: `You won ${fmt(mine)} SOL`, sub: `${table.endReason === ENDED.MARKET ? "The market ran out and your hand was lower." : "You played your last card first."} That's +${fmt(profit)} SOL on your stake.` };
     if (table.winner === oppSeat)
-      return { tone: "bad", title: `${oppName} won the pot`, sub: `${table.endReason === ENDED.MARKET ? `The market ran out and ${oppName === "The computer" ? "the computer's" : "your friend's"} hand was lower.` : `${oppName} played ${oppName === "The computer" ? "its" : "their"} last card first.`} You lost your ${fmt(st)} SOL stake.` };
+      return { tone: "bad", title: `${oppName} won the pot`, sub: `${table.endReason === ENDED.MARKET ? `The market ran out and ${oppName === "The House" ? "the House's" : "your friend's"} hand was lower.` : `${oppName} played ${oppName === "The House" ? "its" : "their"} last card first.`} You lost your ${fmt(st)} SOL stake.` };
     return { tone: "plain", title: "A tie", sub: "Equal hand totals. Each side kept its live stake." };
   })();
 
@@ -1090,12 +1090,12 @@ export default function App() {
           tape.length
             ? tape
             : [
-                { id: 1, text: "PRICE SHOCK · COMPUTER ▸ PICK TWO ▼ −0.0100 SOL", tone: "down" as const },
+                { id: 1, text: "PRICE SHOCK · HOUSE ▸ PICK TWO ▼ −0.0100 SOL", tone: "down" as const },
                 { id: 2, text: "YOU ▸ WHOT 20 → STAR" },
                 { id: 3, text: "DEALT · VRF SHUFFLE", tone: "gold" as const },
                 { id: 4, text: "YOU ▸ PICK THREE ▲ +0.0150 SOL", tone: "up" as const },
                 { id: 5, text: "FRIEND ▸ SELLS SEAT @ 0.0420", tone: "gold" as const },
-                { id: 6, text: "COMPUTER ▸ MARKET +1" },
+                { id: 6, text: "HOUSE ▸ MARKET +1" },
                 { id: 7, text: "LAST CARD · YOU", tone: "gold" as const },
               ]
         }
@@ -1118,8 +1118,8 @@ export default function App() {
                 you take the whole table.
               </p>
               <div className="home-cta">
-                <button className="primary big" disabled={busy || houseTooBig} onClick={playHouse} title={houseTooBig ? "The computer plays up to 0.05 SOL" : undefined}>
-                  Play the computer
+                <button className="primary big" disabled={busy || houseTooBig} onClick={playHouse} title={houseTooBig ? "The House plays up to 0.05 SOL" : undefined}>
+                  Play the House
                 </button>
                 <button className="secondary big" disabled={busy} onClick={playFriend}>
                   Challenge a friend
@@ -1212,7 +1212,7 @@ export default function App() {
               Challenge a friend
             </button>
             <button className="primary" disabled={busy || houseTooBig} onClick={playHouse}>
-              {table ? "Play the computer again" : "Play the computer"}
+              {table ? "Play the House again" : "Play the House"}
             </button>
           </>
         )}
@@ -1263,7 +1263,7 @@ export default function App() {
                 </span>
               </div>
               <div className="q">
-                <span className="q-label">{oppName === "The computer" ? "COMPUTER SEAT" : "FRIEND'S SEAT"}</span>
+                <span className="q-label">{oppName === "The House" ? "HOUSE SEAT" : "FRIEND'S SEAT"}</span>
                 <span className="q-price dim">{oppQuote.toFixed(4)}</span>
                 <span className={`tick ${oppQuote >= sol(table.stake) ? "up" : "down"}`}>
                   {oppQuote >= sol(table.stake) ? "▲" : "▼"} {Math.abs(((oppQuote - sol(table.stake)) / sol(table.stake)) * 100).toFixed(1)}%
@@ -1283,7 +1283,7 @@ export default function App() {
               </div>
             </div>
             <div className="money">
-              <StakeChart points={history} start={sol(table.stake)} pot={pot} oppQuote={oppQuote} oppLabel={oppName === "The computer" ? "Computer" : "Friend"} />
+              <StakeChart points={history} start={sol(table.stake)} pot={pot} oppQuote={oppQuote} oppLabel={oppName === "The House" ? "House" : "Friend"} />
               <p className="price-note">
                 Seat price = half the SOL you hold + half the table × your chance of going out first (fewer cards, better chance). Pick Two, Pick
                 Three and General Market make the other player pick cards, and each card they pick moves {fmt(sol(table.slice))} SOL from them to you.
@@ -1296,7 +1296,7 @@ export default function App() {
                   <span>You hold {fmt(myBal)}</span>
                   <span>{over ? "final split" : `price shock: ${fmt(sol(table.slice))} per card picked`}</span>
                   <span>
-                    {oppName === "The computer" ? "Computer" : "Friend"} holds {fmt(oppBal)}
+                    {oppName === "The House" ? "House" : "Friend"} holds {fmt(oppBal)}
                   </span>
                 </div>
               </div>
@@ -1369,7 +1369,7 @@ export default function App() {
                 </button>
                 <span className="muted small">
                   your quote is {fmt(myQuote)}
-                  {vsHouse && ` · the computer buys at ${fmt(buyLimit)} or less`}
+                  {vsHouse && ` · the House buys at ${fmt(buyLimit)} or less`}
                 </span>
               </div>
             )}
@@ -1389,14 +1389,14 @@ export default function App() {
             </div>
             {playing && (
               <button className="link" onClick={tryPeek}>
-                Try to see {oppName === "The computer" ? "the computer's" : "your friend's"} hand
+                Try to see {oppName === "The House" ? "the House's" : "your friend's"} hand
               </button>
             )}
             {over && oppHand && (
               <div className="muted small">
                 {oppHand.length === 0
-                  ? `${oppName} played all ${oppName === "The computer" ? "its" : "their"} cards.`
-                  : `${oppName === "The computer" ? "The computer's" : "Your friend's"} hand, revealed from Solana after the game. Total ${handTotal(oppHand)}.`}
+                  ? `${oppName} played all ${oppName === "The House" ? "its" : "their"} cards.`
+                  : `${oppName === "The House" ? "The House's" : "Your friend's"} hand, revealed from Solana after the game. Total ${handTotal(oppHand)}.`}
               </div>
             )}
           </div>

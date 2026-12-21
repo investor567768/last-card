@@ -581,3 +581,15 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
   .wallet-btn .long { display: none; }
   .wallet-btn .short { display: inline; }
 }
+/* replaying example board */
+.bd-wrap { position: relative; }
+.bd-line2 { fill: none; stroke: var(--good); stroke-width: 2.2; transition: all 0.4s ease; }
+[data-theme="light"] .board-demo .bd-line2 { stroke: #59e3a7; }
+.bd-card.new { animation: drop 0.45s cubic-bezier(.2,.8,.2,1.2); transform-box: fill-box; transform-origin: center; }
+@keyframes drop { from { opacity: 0; transform: translateY(-10px) scale(0.8); } }
+.bd-event { margin-top: 4px; min-height: 20px; font: 500 11.5px "JetBrains Mono", monospace; letter-spacing: 0.2px; color: #cfd8d2; animation: fadein 0.35s ease; }
+.bd-event.you { color: #59e3a7; }
+.bd-event.they { color: #ff9a88; }
+.bd-event.deal { color: #f2b950; }
+@keyframes fadein { from { opacity: 0; transform: translateY(3px); } }
+.bd-price { font-variant-numeric: tabular-nums; }
