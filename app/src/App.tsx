@@ -466,24 +466,26 @@ export default function App() {
 
   useEffect(() => {
     if (!gameId || !table || vsHouse || mySeat !== 0 || starting.current) return;
-    if (table.phase !== PHASE.LOBBY || table.seats[1].equals(PublicKey.default)) return;
+    if ((table.phase !== PHASE.LOBBY && table.phase !== PHASE.SHUFFLING) || table.seats[1].equals(PublicKey.default)) return;
     starting.current = true;
     const id = gameId;
+    const shuffling = table.phase === PHASE.SHUFFLING;
     (async () => {
       try {
+        if (!shuffling) {
         showToast("Your friend joined. Dealing…");
         setSetupStep(1);
-        if (await me.isOnBase(tablePda(id))) {
-          const del = await me.delegateAll(id);
-          addLog("Table, deck and hands sent to the private rollup", del[1]);
-        }
+        const del = await me.delegateAll(id);
+        if (del[1]) addLog("Table, deck and hands sent to the private rollup", del[1]);
         setSetupStep(2);
         await me.sealAll(id);
         addLog("Deck sealed for everyone. Each hand sealed for its owner.", undefined, true);
         setSetupStep(3);
         await me.requestShuffle(id);
         addLog("Asked MagicBlock VRF for a shuffle", undefined, true);
-        const end = Date.now() + 25_000;
+        }
+        setSetupStep(3);
+        const end = Date.now() + (shuffling ? 8_000 : 25_000);
         let dealt = false;
         while (Date.now() < end) {
           const r = await me.fetchTable(id);

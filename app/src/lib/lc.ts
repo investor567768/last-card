@@ -209,22 +209,31 @@ export class LcClient {
   async delegateAll(id: BN) {
     const del = (target: object, p: PublicKey) =>
       this.program.methods.delegatePda(target).accountsPartial({ payer: this.pk, validator: TEE_VALIDATOR, pda: p }).instruction();
-    const ixs = [
-      await del({ table: { gameId: id } }, tablePda(id)),
-      await del({ deck: { gameId: id } }, deckPda(id)),
-      await del({ hand: { gameId: id, seat: 0 } }, handPda(id, 0)),
-      await del({ hand: { gameId: id, seat: 1 } }, handPda(id, 1)),
+    // Only delegate what is still on the base layer, so a retry never repeats one.
+    const all: [object, PublicKey][] = [
+      [{ table: { gameId: id } }, tablePda(id)],
+      [{ deck: { gameId: id } }, deckPda(id)],
+      [{ hand: { gameId: id, seat: 0 } }, handPda(id, 0)],
+      [{ hand: { gameId: id, seat: 1 } }, handPda(id, 1)],
     ];
-    // One transaction when it fits (faster); two otherwise.
+    const pending = async () => {
+      const left: [object, PublicKey][] = [];
+      for (const a of all) if (await this.isOnBase(a[1])) left.push(a);
+      return left;
+    };
+    let left = await pending();
+    if (!left.length) return ["", ""];
+    // One transaction when it fits (faster); one by one otherwise.
     try {
-      const one = await this.sendBase(ixs);
+      const one = await this.sendBase(await Promise.all(left.map(([t, p]) => del(t, p))));
       return [one, one];
-    } catch (e) {
-      if (await this.isDelegated(tablePda(id))) throw e;
-      const a = await this.sendBase(ixs.slice(0, 2));
-      const b = await this.sendBase(ixs.slice(2));
-      return [a, b];
+    } catch {
+      /* fall back below */
     }
+    left = await pending();
+    let last = "";
+    for (const [t, p] of left) last = await this.sendBase([await del(t, p)]);
+    return [last, last];
   }
 
   async settle(id: BN, t: TableState) {
@@ -266,18 +275,39 @@ export class LcClient {
         .sealHand(s)
         .accountsPartial({ table: tablePda(id), hand: handPda(id, s), permission: permissionPdaFromAccount(handPda(id, s)), ...fixed })
         .instruction();
-    const all = [deckIx, await handIx(0), await handIx(1)];
-    // One rollup transaction when it fits (faster); two otherwise.
+    // Only seal what is not sealed yet, so a retry never re-seals (that fails on chain).
+    const sealedNow = async () => (await this.fetchTable(id))?.table.sealed ?? 0;
+    const missing = async () => {
+      const m = await sealedNow();
+      const out = [];
+      if (!(m & 1)) out.push(deckIx);
+      if (!(m & 2)) out.push(await handIx(0));
+      if (!(m & 4)) out.push(await handIx(1));
+      return out;
+    };
+    const waitSealed = async (ms: number) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if ((await sealedNow()) === 7) return true;
+        await sleep(400);
+      }
+      return false;
+    };
+    let todo = await missing();
+    if (!todo.length) return [];
+    // One rollup transaction when it fits (faster).
     try {
-      const one = await this.sendEr(all);
-      const t = await this.fetchTable(id);
-      if (t && t.table.sealed === 7) return [one, one];
+      const one = await this.sendEr(todo);
+      if (await waitSealed(6000)) return [one];
     } catch {
       /* fall back below */
     }
-    const a = await this.sendEr([deckIx]);
-    const b = await this.sendEr(all.slice(1));
-    return [a, b];
+    // One at a time, re-checking first.
+    const sigs: string[] = [];
+    todo = await missing();
+    for (const ix of todo) sigs.push(await this.sendEr([ix]));
+    if (!(await waitSealed(8000))) throw new Error("Sealing did not finish in time");
+    return sigs;
   }
 
   async requestShuffle(id: BN) {
