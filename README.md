@@ -15,11 +15,11 @@ Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Financ
 ## Judges: start here
 
 1. **Play the computer (about 2 minutes, no wallet needed).** Open the site and click **Play the computer**. Nothing to install and nothing to fund: a shared demo wallet for the computer pays for the table and tops up your seat with devnet test SOL.
-2. **See the privacy for yourself.** During a game, click **Try to see the computer's hand**. The page asks MagicBlock's private rollup for the computer's cards with your wallet's credentials, and the rollup refuses.
+2. **See the privacy for yourself.** During a game, click **Try to see the computer's hand**. The page asks MagicBlock's private rollup for the computer's cards, signed in as your seat, and the rollup refuses.
 3. **Watch the price move.** The market panel shows the live price of your seat and your opponent's, with a chart and a ticker tape. Play a **2 (Pick Two)**, **5 (Pick Three)** or **14 (General Market)**: the opponent picks cards, real SOL moves to you, and your seat's price jumps.
-4. **Sell your seat.** Move the slider and click **Sell**. The computer buys when your price beats its own quote for its seat, and the vault pays the agreed split straight away.
+4. **Sell your seat.** The slider starts at a price the computer will accept (the page shows "the computer buys at X or less"). Click **Sell**: the computer buys, the game ends, and the vault pays the agreed split straight away.
 5. **Bring your own wallet (optional).** Click **Connect wallet** (Phantom, Solflare or Backpack, set to devnet) and pick a bigger stake: up to 0.05 SOL against the computer, up to 0.25 SOL against a friend. Your wallet signs once to fund your seat, you play with no pop-ups, and **Send my SOL to my wallet** returns everything at the end.
-6. **Challenge a friend.** Click **Challenge a friend** and send the link. Your friend joins from their own browser, with their own wallet. Neither of you can read the other's hand.
+6. **Challenge a friend.** Click **Challenge a friend** and send the short link. Your friend sees the stake, matches it and joins from their own browser. At 0.01 SOL the link carries their stake, so they need no wallet; above that, both connect a wallet. Each player's seat key stays in their own browser, so neither can read the other's hand.
 7. **Check it on chain.** The activity panel links every Solana transaction (table, stakes, delegation, payout). After the game, both hands are committed back to Solana, where anyone can read them and confirm the result.
 
 ## The problem
@@ -32,7 +32,7 @@ Last Card removes the dealer. The shuffle is verifiable randomness, the hands ar
 
 ## How to play
 
-1. Both players stake **0.01 SOL** (devnet). Five cards each.
+1. Both players stake the same amount: **0.01 SOL** by default, or up to 0.05 against the computer and 0.25 against a friend with a connected wallet (devnet test SOL). Five cards each.
 2. Play a card that matches the top card's **shape or number**. If you cannot, **go to market** and pick one card.
 3. Special cards:
    - **1 Hold On:** play again.
@@ -41,11 +41,11 @@ Last Card removes the dealer. The shuffle is verifiable randomness, the hands ar
    - **8 Suspension:** the opponent misses a turn.
    - **14 General Market:** the opponent picks 1.
    - **20 Whot:** plays on anything, and you ask for a shape.
-4. **Price shocks:** each card your opponent is forced to pick moves **0.001 SOL** of their stake to you.
+4. **Price shocks:** each card your opponent is forced to pick moves a tenth of the stake (**0.001 SOL** at the default stake) from their balance to yours, on chain.
 5. **Seat price and selling:** each seat's price is half the SOL it holds plus half the table times its chance of going out first (judged by who holds fewer cards). At any time, offer to sell your seat ("I leave with X, you take the rest"). If the other side buys, the game ends and the vault pays immediately.
 6. The first player to play their **last card** wins the pot. If the market runs out, the lower hand total wins.
 
-The rules follow the classic shape-matching card game Whot (54 cards: circles, triangles, crosses, squares, stars and five Whot cards). The stakes, the forced-pick transfers and the cash-out are the new layer.
+The rules follow the classic shape-matching card game Whot (54 cards: circles, triangles, crosses, squares, stars and five Whot cards). The stakes, the forced-pick transfers, the live seat price and selling your seat are the new layer.
 
 ## How MagicBlock is used
 
@@ -71,7 +71,7 @@ The rules follow the classic shape-matching card game Whot (54 cards: circles, t
 
 The program refuses to shuffle until the deck and both hands are sealed, so no card is ever readable by the wrong person. The rules (matching, special cards, forced picks and the stake transfer) are enforced on chain, and the program's unit tests cover the deck, the shuffle, matching and the special cards.
 
-**Website:** React and Vite, `@coral-xyz/anchor`, `@magicblock-labs/ephemeral-rollups-sdk`. Each browser keeps its own throwaway devnet wallets, and the computer opponent plays from the same page.
+**Website:** React and Vite, `@coral-xyz/anchor`, `@magicblock-labs/ephemeral-rollups-sdk`, hosted on Vercel. Each browser keeps its own seat key, so moves need no wallet pop-ups. A shared demo wallet funds the computer and tops up visitors at the default stake. A connected wallet (Phantom, Solflare or Backpack) can fund your seat instead, and **Send my SOL to my wallet** returns it. To keep starts fast, the page prepares a sealed table in the background once you start looking around.
 
 ## Run it yourself
 
@@ -98,7 +98,8 @@ Open `http://localhost:5173`. Add `?mock` to the address to play against an in-m
 - **Devnet only.** All stakes are free test SOL. Real-money card games are regulated in many places, so a mainnet version would need licensing and compliance work first.
 - **The demo wallet for the computer is shared and public.** Its devnet key is in the site's code so that visitors never need a faucet. Anyone could spend its test SOL; it holds devnet SOL only, and a real version would run the computer on a server.
 - **The computer is a demo opponent.** Its wallet lives in the same browser as the player, so a determined player could read the computer's hand through the browser's developer tools. Games between two friends do not have this weakness, because each player's key stays in their own browser.
-- **The invite link carries test SOL.** To spare the friend a faucet, the link contains a throwaway devnet wallet funded with 0.035 SOL. The friend's browser moves it to their own new wallet and joins with that, so the inviter never holds the friend's key.
+- **The invite link carries test SOL (default stake only).** At 0.01 SOL, the link contains a short code for a throwaway devnet wallet funded with 0.035 SOL. The friend's browser moves it to their own new seat key and joins with that, so the inviter never holds the friend's key. Above 0.01, the link carries nothing and the friend pays from their own wallet.
+- **The seat price is a quote, not a contract.** Balances, forced-pick transfers, the sale and the payout are all on chain. The seat price shown on screen, and the computer's decision to buy a seat, are calculated in the page from that on-chain state.
 - **The backup shuffle is not verifiable.** If VRF does not answer within 25 seconds, the host can shuffle from the rollup clock. The table shows which source was used.
 - **Trust in the TEE.** Privacy relies on MagicBlock's TEE validator and its permission checks.
 - **No timeouts yet.** If a player leaves mid-game, the table stays open.
@@ -109,7 +110,7 @@ Open `http://localhost:5173`. Add `?mock` to the address to play against an in-m
 - Turn timers and an automatic forfeit, so abandoned games pay out.
 - Tables for three or four players.
 - Tournaments and leaderboards.
-- Mobile layout polish.
+- Hover details on every move in the price chart.
 - A mainnet version, after legal and compliance review.
 
 ## Credits
