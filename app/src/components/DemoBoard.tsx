@@ -70,7 +70,7 @@ export function DemoBoard() {
           return (
             <g key={k}>
               <circle cx={x(i)} cy={y(PTS[i])} r="3.5" className={`bd-pin ${p.tone}`} />
-              <text x={x(i)} y={ty} textAnchor="middle" className={`bd-pin-text ${p.tone}`}>
+              <text x={i === PTS.length - 1 ? x(i) - 8 : x(i)} y={ty} textAnchor={i === PTS.length - 1 ? "end" : "middle"} className={`bd-pin-text ${p.tone}`}>
                 {p.text}
               </text>
             </g>

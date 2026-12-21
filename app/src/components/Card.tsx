@@ -51,6 +51,8 @@ export function Card({
   const n = num(c);
   const s = shape(c);
   const label = n === WHOT ? "Whot" : SPECIAL_NAME[n];
+  const SHORT: Record<number, string> = { 1: "HOLD", 2: "PICK 2", 5: "PICK 3", 8: "SUSPEND", 14: "MARKET" };
+  const short = SHORT[n];
   return (
     <button
       type="button"
@@ -64,6 +66,7 @@ export function Card({
         <ShapeIcon s={s} size={small ? 30 : 44} />
       </span>
       {label && <span className="tag">{label}</span>}
+      {short && <span className="tag-short">{short}</span>}
       <span className="corner br">{n}</span>
       {called !== undefined && called < 5 && (
         <span className="called">

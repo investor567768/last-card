@@ -918,7 +918,15 @@ export default function App() {
   const myBal = table ? sol(ended ? table.payouts[mySeat] : table.balances[mySeat]) : 0;
   const oppBal = table ? sol(ended ? table.payouts[oppSeat] : table.balances[oppSeat]) : 0;
   const myShare = pot ? (myBal / pot) * 100 : 50;
+  // the computer buys your seat when it keeps at least 5% more than its own quote
+  const buyLimitOf = (t: TableState | null) => {
+    if (!t) return 0;
+    const p = sol(t.balances[0]) + sol(t.balances[1]);
+    const hq = seatValue(p, sol(t.balances[BOT]), t.counts[BOT], t.counts[1]);
+    return Math.max(0, p - hq * 1.05);
+  };
   const myQuote = table ? (ended ? myBal : seatValue(pot, myBal, table.counts[mySeat], table.counts[oppSeat])) : 0;
+  const buyLimit = Math.floor(buyLimitOf(table) * 1e4) / 1e4;
   const oppQuote = table ? (ended ? oppBal : seatValue(pot, oppBal, table.counts[oppSeat], table.counts[mySeat])) : 0;
   const playing = !!table && table.phase === PHASE.PLAY;
   const over = ended;
@@ -928,7 +936,8 @@ export default function App() {
   const theirOffer = playing && table!.offerBy === oppSeat;
 
   useEffect(() => {
-    if (table && table.phase === PHASE.PLAY && table.offerBy === NONE) setOfferShare(Number(myQuote.toFixed(4)));
+    if (table && table.phase === PHASE.PLAY && table.offerBy === NONE)
+      setOfferShare(Number(Math.max(0, vsHouse ? Math.min(myQuote, buyLimit) : myQuote).toFixed(4)));
   }, [table?.offerBy, table?.phase, table?.moves]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tip = (() => {
@@ -1049,7 +1058,8 @@ export default function App() {
             </button>
           ) : (
             <button className="ghost wallet-btn" onClick={connect}>
-              Connect wallet
+              <span className="long">Connect wallet</span>
+              <span className="short">Wallet</span>
             </button>
           )}
           <button
@@ -1104,8 +1114,8 @@ export default function App() {
               </h2>
               <p className="explain">Last Card is a two-player card game where every move changes the value of your seat.</p>
               <p className="lede">
-                Each seat at a Last Card table has a live price. Cards are how you move it: a Pick Two knocks your rival's price down, a Whot
-                swings the table, and you can sell your seat at any moment. Go out first and you take the whole table.
+                A Pick Two knocks your rival's price down, a Whot swings the table, and you can sell your seat at any moment. Go out first and
+                you take the whole table.
               </p>
               <div className="home-cta">
                 <button className="primary big" disabled={busy || houseTooBig} onClick={playHouse} title={houseTooBig ? "The computer plays up to 0.05 SOL" : undefined}>
@@ -1357,7 +1367,10 @@ export default function App() {
                 <button className="secondary" disabled={busy || table.offerBy !== NONE} onClick={sendOffer}>
                   {table.offerBy === mySeat ? "Waiting…" : "Sell"}
                 </button>
-                <span className="muted small">your quote is {fmt(myQuote)}</span>
+                <span className="muted small">
+                  your quote is {fmt(myQuote)}
+                  {vsHouse && ` · the computer buys at ${fmt(buyLimit)} or less`}
+                </span>
               </div>
             )}
           </section>
@@ -1427,7 +1440,8 @@ export default function App() {
                 />
               ))}
             </div>
-            {myTurn && tip && <div className="tip">{tip}</div>}
+            {busy && playing && <div className="sending">Sending your move to the rollup…</div>}
+            {myTurn && !busy && tip && <div className="tip">{tip}</div>}
             {playing && (
               <div className="actions">
                 <button className="secondary" disabled={!myTurn || busy} onClick={goToMarket}>
