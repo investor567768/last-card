@@ -14,7 +14,7 @@ Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Financ
 
 ## Judges: start here
 
-1. **Trade against the House (about 2 minutes, no wallet needed).** Open the site and click **Trade against the House**. If the House wallet in your browser is empty, click **Get free test SOL** first. The page creates its own throwaway devnet wallets.
+1. **Trade against the House (about 2 minutes, no wallet needed).** Open the site and click **Trade against the House**. Nothing to install and nothing to fund: a shared demo House wallet pays for the table and tops up your seat with devnet test SOL.
 2. **See the privacy for yourself.** During a game, click **Try to see the House's hand**. The page asks MagicBlock's private rollup for the House's cards with your wallet's credentials, and the rollup refuses.
 3. **Watch the price move.** The market panel shows the live price of your seat and your opponent's, with a chart and a ticker tape. Play a **2 (Pick Two)**, **5 (Pick Three)** or **14 (General Market)**: the opponent picks cards, real SOL moves to you, and your seat's price jumps.
 4. **Sell your seat.** Move the slider and click **Sell**. The House buys when your price beats its own quote for its seat, and the vault pays the agreed split straight away.
@@ -95,6 +95,7 @@ Open `http://localhost:5173`. Add `?mock` to the address to play against an in-m
 ## Honest limitations
 
 - **Devnet only.** All stakes are free test SOL. Real-money card games are regulated in many places, so a mainnet version would need licensing and compliance work first.
+- **The demo House wallet is shared and public.** Its devnet key is in the site's code so that visitors never need a faucet. Anyone could spend its test SOL; it holds devnet SOL only, and a real version would run the House on a server.
 - **The House is a demo opponent.** Its wallet lives in the same browser as the player, so a determined player could read the House's hand through the browser's developer tools. Games between two friends do not have this weakness, because each player's key stays in their own browser.
 - **The invite link carries test SOL.** To spare the friend a faucet, the link contains a throwaway devnet wallet funded with 0.09 SOL. The friend's browser moves it to their own new wallet and joins with that, so the inviter never holds the friend's key.
 - **The backup shuffle is not verifiable.** If VRF does not answer within 25 seconds, the host can shuffle from the rollup clock. The table shows which source was used.

@@ -12,6 +12,7 @@ import {
   STAKE_SOL,
   explorerAddr,
   explorerTx,
+  DEMO_HOUSE_SECRET,
 } from "./lib/config";
 import {
   NONE,
@@ -115,7 +116,7 @@ const SETUP_STEPS = [
 ];
 
 export default function App() {
-  const house = useMemo(() => new LcClient(loadKeypair("house")), []);
+  const house = useMemo(() => new LcClient(Keypair.fromSecretKey(DEMO_HOUSE_SECRET)), []);
   const me = useMemo(() => {
     // test mode only: ?mock&as=b gives a second player in the same browser
     const as = window.location.search.includes("mock") ? new URLSearchParams(window.location.search).get("as") : null;
@@ -516,7 +517,9 @@ export default function App() {
     return done;
   }, [house, me, refreshFunds]);
 
-  const idle = (!gameId && !table) || table?.phase === PHASE.SETTLED;
+  // Only after a finished game against the House: visitors who just look around
+  // should not lock the shared House's SOL in tables nobody plays.
+  const idle = table?.phase === PHASE.SETTLED && table.host.equals(house.pk);
   useEffect(() => {
     if (!idle || busy || pendingInvite || prepared.current || !funds || funds.house < STAKE_SOL + 0.1) return;
     prepareTable().catch(() => undefined);
@@ -1211,7 +1214,7 @@ export default function App() {
       {lowHouse && !pendingInvite && (!table || vsHouse) && (
         <section className="panel fund">
           <div>
-            This browser's House wallet needs free devnet test SOL ({funds ? fmt(funds.house) : 0} now). It opens tables and tops up players. Click the button, or paste this in a terminal:
+            The demo House is out of devnet test SOL right now ({funds ? fmt(funds.house) : 0}). Anyone can top it up: click the button, or paste this in a terminal:
           </div>
           <code>{`solana transfer ${house.pk.toBase58()} ${HOUSE_FUND_SOL} --allow-unfunded-recipient`}</code>
           <div className="fund-actions">
