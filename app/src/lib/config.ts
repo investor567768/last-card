@@ -18,9 +18,9 @@ export const EPHEMERAL_VAULT = new PublicKey("MagicVau1t999999999999999999999999
 export const SEEDS = { table: "table", deck: "deck", hand: "hand", vault: "vault" };
 
 // Devnet test SOL only.
-export const STAKE_SOL = 0.05; // each seat
+export const STAKE_SOL = 0.01; // each seat (small, so the shared demo House lasts)
 export const HOUSE_FUND_SOL = 1; // what the house wallet should hold
-export const PLAYER_TOPUP_SOL = 0.12; // the house tops the player up to this
+export const PLAYER_TOPUP_SOL = 0.03; // the house tops the player up to this
 
 export const PHASE = { LOBBY: 0, SHUFFLING: 1, PLAY: 2, DONE: 3, SETTLED: 4 } as const;
 export const ENDED = { EMPTY_HAND: 1, MARKET: 2, DEAL: 3 } as const;

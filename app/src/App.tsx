@@ -52,7 +52,7 @@ function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up
 
 const bs58 = utils.bytes.bs58;
 const BOT = 0; // in a game against the House, the House sits in seat 0
-const COURIER_SOL = 0.09; // test SOL carried to a friend inside the invite link
+const COURIER_SOL = 0.035; // test SOL carried to a friend inside the invite link
 
 const loadKeypair = (name: string): Keypair => {
   const key = `lastcard-${name}`;
@@ -1311,7 +1311,7 @@ export default function App() {
       {lowHouse && !pendingInvite && (!table || vsHouse) && (
         <section className="panel fund">
           <div>
-            The demo House is out of devnet test SOL right now ({funds ? fmt(funds.house) : 0}). Anyone can top it up: click the button, or paste this in a terminal:
+            The demo House is being topped up with devnet test SOL ({funds ? fmt(funds.house) : 0} left). Please try again in a few minutes. You can also help by sending it free test SOL from the faucet below.
           </div>
           <code>{`solana transfer ${house.pk.toBase58()} ${HOUSE_FUND_SOL} --allow-unfunded-recipient`}</code>
           <div className="fund-actions">

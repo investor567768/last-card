@@ -31,7 +31,7 @@ Last Card removes the dealer. The shuffle is verifiable randomness, the hands ar
 
 ## How to play
 
-1. Both players stake **0.05 SOL** (devnet). Five cards each.
+1. Both players stake **0.01 SOL** (devnet). Five cards each.
 2. Play a card that matches the top card's **shape or number**. If you cannot, **go to market** and pick one card.
 3. Special cards:
    - **1 Hold On:** play again.
@@ -40,7 +40,7 @@ Last Card removes the dealer. The shuffle is verifiable randomness, the hands ar
    - **8 Suspension:** the opponent misses a turn.
    - **14 General Market:** the opponent picks 1.
    - **20 Whot:** plays on anything, and you ask for a shape.
-4. **Price shocks:** each card your opponent is forced to pick moves **0.005 SOL** of their stake to you.
+4. **Price shocks:** each card your opponent is forced to pick moves **0.001 SOL** of their stake to you.
 5. **Seat price and selling:** each seat's price is half the SOL it holds plus half the table times its chance of going out first (judged by who holds fewer cards). At any time, offer to sell your seat ("I leave with X, you take the rest"). If the other side buys, the game ends and the vault pays immediately.
 6. The first player to play their **last card** wins the pot. If the market runs out, the lower hand total wins.
 
@@ -97,7 +97,7 @@ Open `http://localhost:5173`. Add `?mock` to the address to play against an in-m
 - **Devnet only.** All stakes are free test SOL. Real-money card games are regulated in many places, so a mainnet version would need licensing and compliance work first.
 - **The demo House wallet is shared and public.** Its devnet key is in the site's code so that visitors never need a faucet. Anyone could spend its test SOL; it holds devnet SOL only, and a real version would run the House on a server.
 - **The House is a demo opponent.** Its wallet lives in the same browser as the player, so a determined player could read the House's hand through the browser's developer tools. Games between two friends do not have this weakness, because each player's key stays in their own browser.
-- **The invite link carries test SOL.** To spare the friend a faucet, the link contains a throwaway devnet wallet funded with 0.09 SOL. The friend's browser moves it to their own new wallet and joins with that, so the inviter never holds the friend's key.
+- **The invite link carries test SOL.** To spare the friend a faucet, the link contains a throwaway devnet wallet funded with 0.035 SOL. The friend's browser moves it to their own new wallet and joins with that, so the inviter never holds the friend's key.
 - **The backup shuffle is not verifiable.** If VRF does not answer within 25 seconds, the host can shuffle from the rollup clock. The table shows which source was used.
 - **Trust in the TEE.** Privacy relies on MagicBlock's TEE validator and its permission checks.
 - **No timeouts yet.** If a player leaves mid-game, the table stays open.
