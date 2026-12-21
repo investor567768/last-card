@@ -562,7 +562,7 @@ export default function App() {
     const go = () => setIntent(true);
     const evs = ["scroll", "pointerdown", "keydown", "touchstart"];
     evs.forEach((e) => window.addEventListener(e, go, { once: true, passive: true }));
-    const t = setTimeout(go, 4000);
+    const t = setTimeout(go, 1200);
     return () => {
       clearTimeout(t);
       evs.forEach((e) => window.removeEventListener(e, go));
@@ -894,7 +894,15 @@ export default function App() {
     <div className="app">
       <div className="backdrop" aria-hidden />
       <header className="top">
-        <div className="brand" onClick={() => !playing && !busy && leaveTable()} role="button" title="Home">
+        <div
+          className="brand"
+          onClick={() => {
+            localStorage.removeItem("lastcard-game");
+            window.location.assign(window.location.pathname);
+          }}
+          role="button"
+          title="Home"
+        >
           <div className="logo">
             <ShapeIcon s={1} size={18} />
           </div>

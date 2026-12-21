@@ -209,15 +209,22 @@ export class LcClient {
   async delegateAll(id: BN) {
     const del = (target: object, p: PublicKey) =>
       this.program.methods.delegatePda(target).accountsPartial({ payer: this.pk, validator: TEE_VALIDATOR, pda: p }).instruction();
-    const a = await this.sendBase([
+    const ixs = [
       await del({ table: { gameId: id } }, tablePda(id)),
       await del({ deck: { gameId: id } }, deckPda(id)),
-    ]);
-    const b = await this.sendBase([
       await del({ hand: { gameId: id, seat: 0 } }, handPda(id, 0)),
       await del({ hand: { gameId: id, seat: 1 } }, handPda(id, 1)),
-    ]);
-    return [a, b];
+    ];
+    // One transaction when it fits (faster); two otherwise.
+    try {
+      const one = await this.sendBase(ixs);
+      return [one, one];
+    } catch (e) {
+      if (await this.isDelegated(tablePda(id))) throw e;
+      const a = await this.sendBase(ixs.slice(0, 2));
+      const b = await this.sendBase(ixs.slice(2));
+      return [a, b];
+    }
   }
 
   async settle(id: BN, t: TableState) {
@@ -236,7 +243,7 @@ export class LcClient {
     while (Date.now() < end) {
       const info = await conn.getAccountInfo(p).catch(() => null);
       if (info) return;
-      await sleep(800);
+      await sleep(400);
     }
     throw new Error("Account did not appear on the rollup in time");
   }
@@ -259,8 +266,17 @@ export class LcClient {
         .sealHand(s)
         .accountsPartial({ table: tablePda(id), hand: handPda(id, s), permission: permissionPdaFromAccount(handPda(id, s)), ...fixed })
         .instruction();
+    const all = [deckIx, await handIx(0), await handIx(1)];
+    // One rollup transaction when it fits (faster); two otherwise.
+    try {
+      const one = await this.sendEr(all);
+      const t = await this.fetchTable(id);
+      if (t && t.table.sealed === 7) return [one, one];
+    } catch {
+      /* fall back below */
+    }
     const a = await this.sendEr([deckIx]);
-    const b = await this.sendEr([await handIx(0), await handIx(1)]);
+    const b = await this.sendEr(all.slice(1));
     return [a, b];
   }
 
@@ -319,6 +335,12 @@ export class LcClient {
       .remainingAccounts([writable(deckPda(id)), writable(handPda(id, 0)), writable(handPda(id, 1))])
       .instruction();
     return this.sendEr([ix]);
+  }
+
+  /** True once the account belongs to the delegation program (sent to the rollup). */
+  async isDelegated(p: PublicKey) {
+    const info = await this.base.getAccountInfo(p).catch(() => null);
+    return !!info && !info.owner.equals(PROGRAM_ID);
   }
 
   async isOnBase(p: PublicKey) {
