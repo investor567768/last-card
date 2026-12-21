@@ -152,6 +152,7 @@ export default function App() {
   const [wallet, setWallet] = useState<{ w: InjectedWallet; pk: PublicKey } | null>(null);
   const [stake, setStake] = useState(STAKE_SOL);
   const [showWalletHelp, setShowWalletHelp] = useState(false);
+  const [inviteStake, setInviteStake] = useState<number | null>(null);
   const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme || "light");
   const toggleTheme = () => {
     const next = theme === "light" ? "dark" : "light";
@@ -210,6 +211,14 @@ export default function App() {
   useEffect(() => {
     refreshFunds();
   }, [refreshFunds]);
+
+  // show the stake of the table you were invited to
+  useEffect(() => {
+    if (!pendingInvite) return;
+    me.fetchTable(pendingInvite.id)
+      .then((r) => r && setInviteStake(sol(r.table.stake)))
+      .catch(() => undefined);
+  }, [pendingInvite, me]);
 
   const connect = async () => {
     const w = findWallet();
@@ -939,7 +948,10 @@ export default function App() {
   })();
 
   const status = (() => {
-    if (pendingInvite) return `Your friend invited you to table #${pendingInvite.id.toString()}.`;
+    if (pendingInvite)
+      return inviteStake === null
+        ? `Your friend invited you to table #${pendingInvite.id.toString()}.`
+        : `Your friend invited you to a table. Stake: ${fmt(inviteStake)} test SOL each. Winner takes ${fmt(inviteStake * 2)}.`;
     if (setupStep >= 0) return SETUP_STEPS[setupStep] + "…";
     if (!table && gameId) return "Dealing your cards…";
     if (!table) return "Two hands. One pot. The first to play their last card takes it.";
@@ -1173,9 +1185,14 @@ export default function App() {
         <span>{status}</span>
         {prepReady && (!table || over) && setupStep < 0 && !pendingInvite && <span className="chip live">table ready</span>}
         {table && table.shuffleSource > 0 && <span className="chip">{table.shuffleSource === 1 ? "Shuffled by VRF" : "Backup shuffle"}</span>}
+        {pendingInvite && inviteStake !== null && inviteStake > STAKE_SOL && !wallet && (
+          <button className="secondary" disabled={busy} onClick={connect}>
+            Connect wallet to stake
+          </button>
+        )}
         {pendingInvite && (
-          <button className="primary" disabled={busy} onClick={joinInvite}>
-            {busy ? "Joining…" : "Join the table"}
+          <button className="primary" disabled={busy || (inviteStake !== null && inviteStake > STAKE_SOL && !wallet)} onClick={joinInvite}>
+            {busy ? "Joining…" : inviteStake !== null ? `Stake ${fmt(inviteStake)} SOL and join` : "Join the table"}
           </button>
         )}
         {showStart && (
