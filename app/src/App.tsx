@@ -152,6 +152,8 @@ export default function App() {
   const [wallet, setWallet] = useState<{ w: InjectedWallet; pk: PublicKey } | null>(null);
   const [stake, setStake] = useState(STAKE_SOL);
   const [showWalletHelp, setShowWalletHelp] = useState(false);
+  const [walletList, setWalletList] = useState<InjectedWallet[] | null>(null);
+  const [walletErr, setWalletErr] = useState<Record<string, string>>({});
   const [inviteStake, setInviteStake] = useState<number | null>(null);
   const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme || "light");
   const toggleTheme = () => {
@@ -220,31 +222,31 @@ export default function App() {
       .catch(() => undefined);
   }, [pendingInvite, me]);
 
+  /** Open the wallet list: every Solana wallet in this browser, you pick one. */
   const connect = async () => {
     const all = findWallets();
     if (!all.length) {
       setShowWalletHelp(true);
       return;
     }
-    let last = "";
-    for (const w of all) {
-      try {
-        const pk = await connectWallet(w);
-        setWallet({ w, pk });
-        showToast(`${w.name} connected. Make sure it is set to devnet.`);
-        return;
-      } catch (e) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const code = (e as any)?.code;
-        last = `${w.name}: ${errText(e)}${code ? ` (code ${code})` : ""}`;
-        if (/reject|denied|cancel/i.test(last)) {
-          showToast("Connection cancelled in the wallet.");
-          return;
-        }
-      }
+    setWalletErr({});
+    setWalletList(all);
+  };
+  const connectOne = async (w: InjectedWallet) => {
+    try {
+      const pk = await connectWallet(w);
+      setWallet({ w, pk });
+      setWalletList(null);
+      showToast(`${w.name} connected.`);
+    } catch (e) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const code = (e as any)?.code;
+      let msg = errText(e);
+      if (code === -32603 || /unexpected/i.test(msg)) msg = "The wallet hit an error. Open it, make sure it has a Solana account and is unlocked, then try again.";
+      else if (/reject|denied|cancel/i.test(msg)) msg = "Cancelled in the wallet.";
+      setWalletErr((m) => ({ ...m, [w.name]: msg }));
+      addLog(`Wallet ${w.name} failed: ${errText(e)}${code ? ` (code ${code})` : ""}`);
     }
-    addLog(`Wallet connection failed. ${last}`);
-    showToast(`Could not connect. ${last}. Unlock the wallet, refresh the page, and try again.`);
   };
   const disconnect = async () => {
     try {
@@ -263,7 +265,9 @@ export default function App() {
       const have = await me.balance();
       if (have >= needSol) return;
       const short = needSol - have + 0.002;
-      if (wallet) {
+      const walletSol = wallet ? (await me.base.getBalance(wallet.pk).catch(() => 0)) / 1e9 : 0;
+      if (wallet && (walletSol >= short + 0.001 || needSol > STAKE_SOL + 0.02)) {
+        if (walletSol < short + 0.001) throw new Error(`Your ${wallet.w.name} has ${fmt(walletSol)} devnet SOL. This stake needs ${fmt(short)}. Pick 0.01 to play on the House's test SOL.`);
         note(`Your ${wallet.w.name} funded your seat with ${fmt(short)} SOL`, await payFromWallet(wallet.w, wallet.pk, me.pk, short * 1e9, me.base));
         return;
       }
@@ -1484,6 +1488,24 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {walletList && (
+        <div className="modal" onClick={() => setWalletList(null)}>
+          <div className="panel pick wallet-list" onClick={(e) => e.stopPropagation()}>
+            <h3>Choose a wallet</h3>
+            {walletList.map((w) => (
+              <div key={w.name} className="wallet-row">
+                <button className="ghost" onClick={() => connectOne(w)}>
+                  {w.icon ? <img src={w.icon} alt="" width={20} height={20} /> : <span className="wdot" />}
+                  <span>{w.name}</span>
+                </button>
+                {walletErr[w.name] && <p className="small warn">{walletErr[w.name]}</p>}
+              </div>
+            ))}
+            <p className="muted small">Stakes are devnet test SOL. A wallet with no devnet SOL can still play at 0.01: the House covers it.</p>
           </div>
         </div>
       )}

@@ -593,3 +593,11 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 .bd-event.deal { color: #f2b950; }
 @keyframes fadein { from { opacity: 0; transform: translateY(3px); } }
 .bd-price { font-variant-numeric: tabular-nums; }
+
+/* wallet picker */
+.wallet-list { min-width: 280px; display: grid; gap: 8px; }
+.wallet-row { display: grid; gap: 4px; }
+.wallet-row button { display: flex; align-items: center; gap: 10px; width: 100%; justify-content: flex-start; padding: 10px 14px; }
+.wallet-row img { border-radius: 5px; }
+.wallet-row .wdot { width: 20px; height: 20px; border-radius: 5px; background: var(--line); }
+.wallet-row .warn { color: #d9734f; margin: 0 4px; }

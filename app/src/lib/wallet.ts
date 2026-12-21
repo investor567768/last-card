@@ -5,6 +5,7 @@ import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.
 
 export interface InjectedWallet {
   name: string;
+  icon?: string;
   provider: {
     publicKey?: PublicKey | null;
     connect: () => Promise<unknown>;
@@ -17,15 +18,23 @@ export interface InjectedWallet {
 export function findWallets(): InjectedWallet[] {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const w = window as any;
-  const out: InjectedWallet[] = standardWallets().map(fromStandard);
+  const out: InjectedWallet[] = [];
+  const key = (n: string) => n.toLowerCase().replace(/[^a-z]/g, "").replace(/wallet$/, "");
+  standardWallets().forEach((sw) => {
+    if (!out.some((o) => key(o.name) === key(sw.name))) out.push(fromStandard(sw));
+  });
   const add = (name: string, p: unknown) => {
-    if (p && typeof (p as { connect?: unknown }).connect === "function" && !out.some((o) => o.provider === p))
+    if (p && typeof (p as { connect?: unknown }).connect === "function" && !out.some((o) => o.provider === p || key(o.name) === key(name)))
       out.push({ name, provider: p as InjectedWallet["provider"] });
   };
   add("Phantom", w.phantom?.solana);
+  add("OKX Wallet", w.okxwallet?.solana);
   add("Solflare", w.solflare);
   add("Backpack", w.backpack?.solana ?? w.backpack);
-  add(w.solana?.isPhantom ? "Phantom" : "Wallet", w.solana);
+  add("Coinbase Wallet", w.coinbaseSolana);
+  add("Trust Wallet", w.trustwallet?.solana);
+  add("Bitget Wallet", w.bitkeep?.solana);
+  if (w.solana && !out.some((o) => o.provider === w.solana)) add(w.solana?.isPhantom ? "Phantom" : "Browser wallet", w.solana);
   return out;
 }
 
@@ -121,9 +130,19 @@ export function fromStandard(w: StdWallet): InjectedWallet {
     },
     async signTransaction(tx: Transaction) {
       const bytes = tx.serialize({ requireAllSignatures: false, verifySignatures: false });
-      const [out] = await w.features["solana:signTransaction"].signTransaction({ transaction: bytes, account, chain: "solana:devnet" });
+      // ask for devnet when the wallet knows it; some wallets (OKX, Trust) only list mainnet
+      const chains: string[] = [...(account?.chains ?? []), ...(w.chains ?? [])];
+      const chain = chains.includes("solana:devnet") ? "solana:devnet" : chains.find((c) => c.startsWith("solana:"));
+      const sign = w.features["solana:signTransaction"].signTransaction;
+      let out;
+      try {
+        [out] = await sign({ transaction: bytes, account, chain });
+      } catch (e) {
+        if (/reject|denied|cancel/i.test(String((e as Error)?.message ?? e))) throw e;
+        [out] = await sign({ transaction: bytes, account }); // retry without a chain
+      }
       return Transaction.from(out.signedTransaction);
     },
   };
-  return { name: w.name, provider };
+  return { name: w.name, icon: w.icon, provider };
 }
