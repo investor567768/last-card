@@ -503,3 +503,20 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 [data-theme="light"] .ticker { background: transparent; }
 [data-theme="light"] button.primary { background: #1b1a14; border-color: #1b1a14; color: #f3efe4; }
 [data-theme="light"] .home-cta button.primary { background: var(--gold); border-color: var(--gold); color: #1b1a14; }
+
+/* scroll-in: sections rise gently as they enter the screen */
+.home-copy > * { opacity: 0; transform: translateY(14px); animation: rise 0.7s cubic-bezier(.2,.7,.2,1) forwards; }
+.home-copy > *:nth-child(2) { animation-delay: 0.08s; }
+.home-copy > *:nth-child(3) { animation-delay: 0.16s; }
+.home-copy > *:nth-child(4) { animation-delay: 0.24s; }
+.home-copy > *:nth-child(5) { animation-delay: 0.32s; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+.reveal-right { opacity: 0; transform: translateY(20px) scale(0.98); transition: opacity 0.9s ease, transform 0.9s cubic-bezier(.2,.7,.2,1); transition-delay: 0.2s; }
+.feature, .steps > div { opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(.2,.7,.2,1); }
+.feature:nth-child(2), .steps > div:nth-child(2) { transition-delay: 0.08s; }
+.feature:nth-child(3), .steps > div:nth-child(3) { transition-delay: 0.16s; }
+.steps > div:nth-child(4) { transition-delay: 0.24s; }
+.reveal-right.in, .feature.in, .steps > div.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .home-copy > *, .reveal-right, .feature, .steps > div { opacity: 1 !important; transform: none !important; animation: none !important; transition: none !important; }
+}

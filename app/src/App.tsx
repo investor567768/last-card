@@ -836,6 +836,18 @@ export default function App() {
   })();
 
   const home = !table && !pendingInvite && setupStep < 0 && !gameId;
+  // gentle scroll-in for the home sections
+  useEffect(() => {
+    if (!home) return;
+    const els = Array.from(document.querySelectorAll(".reveal, .reveal-right, .feature, .steps > div"));
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.isIntersecting && (e.target as HTMLElement).classList.add("in")),
+      { threshold: 0.15 },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [home]);
+
   const showStart = (!table || over || (lobby && vsHouse && !busy)) && setupStep < 0 && !pendingInvite;
 
   return (
@@ -925,12 +937,12 @@ export default function App() {
               </div>
               <div className="fine">Hands sealed in MagicBlock's private rollup · deck dealt by VRF · free devnet test SOL · no wallet extension</div>
             </div>
-            <div className="home-art">
+            <div className="home-art reveal-right">
               <DemoBoard />
             </div>
           </div>
 
-          <div className="features">
+          <div className="features reveal">
             <div className="feature">
               <div className="f-icon">
                 <ShapeIcon s={3} size={18} />
@@ -954,7 +966,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="steps" id="how">
+          <div className="steps reveal" id="how">
             <div>
               <span className="n">1</span> Buy a seat for {STAKE_SOL} SOL
             </div>
