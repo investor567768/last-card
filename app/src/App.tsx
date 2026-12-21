@@ -79,20 +79,18 @@ const errText = (e: unknown) => {
   return m.length > 160 ? m.slice(0, 160) + "…" : m;
 };
 
-// An invite link: ?join=<table id>#k=<a throwaway wallet holding the friend's test SOL>
-const readInvite = (): { id: BN; courier: Keypair | null } | null => {
+// An invite link: ?j=<table id>#<short code>. The code is hashed into a
+// throwaway wallet holding the friend's test SOL.
+const courierFrom = async (code: string) => {
+  const seed = new Uint8Array(await crypto.subtle.digest("SHA-256", bs58.decode(code)));
+  return Keypair.fromSeed(seed);
+};
+const readInvite = (): { id: BN; code: string | null } | null => {
   const q = new URLSearchParams(window.location.search);
-  const j = q.get("join");
+  const j = q.get("j") || q.get("join");
   if (!j || !/^\d+$/.test(j)) return null;
-  const h = new URLSearchParams(window.location.hash.slice(1));
-  let courier: Keypair | null = null;
-  try {
-    const k = h.get("k");
-    if (k) courier = Keypair.fromSecretKey(bs58.decode(k));
-  } catch {
-    courier = null;
-  }
-  return { id: new BN(j), courier };
+  const code = window.location.hash.slice(1).replace(/^k=/, "") || null;
+  return { id: new BN(j), code };
 };
 
 interface LogLine {
@@ -119,7 +117,7 @@ export default function App() {
   const house = useMemo(() => new LcClient(Keypair.fromSecretKey(DEMO_HOUSE_SECRET)), []);
   const me = useMemo(() => {
     // test mode only: ?mock&as=b gives a second player in the same browser
-    const as = window.location.search.includes("mock") ? new URLSearchParams(window.location.search).get("as") : null;
+    const as = new URLSearchParams(window.location.search).get("as");
     return new LcClient(loadKeypair(as ? `me-${as}` : "me"));
   }, []);
   const invite = useMemo(readInvite, []);
@@ -649,11 +647,12 @@ export default function App() {
       if (f.me < PLAYER_TOPUP_SOL * 0.6) addLog("The House topped up your wallet with devnet SOL", await house.fund(me.pk, lamports(PLAYER_TOPUP_SOL - f.me)));
       const id = new BN(Math.floor(Math.random() * 2 ** 32));
       addLog(`Table #${id.toString()} opened, you staked ${STAKE_SOL} SOL`, await me.createTable(id, lamports(STAKE_SOL)));
-      const courier = Keypair.generate();
+      const code = bs58.encode(crypto.getRandomValues(new Uint8Array(12)));
+      const courier = await courierFrom(code);
       addLog("Test SOL for your friend put in the invite link", await house.fund(courier.publicKey, lamports(COURIER_SOL)));
-      const base = `${window.location.origin}${window.location.pathname}`;
+      const base = `${window.location.origin}${window.location.pathname}`.replace(/\/$/, "");
       const test = window.location.search.includes("mock") ? "&mock" : "";
-      const link = `${base}?join=${id.toString()}${test}#k=${bs58.encode(courier.secretKey)}`;
+      const link = `${base}?j=${id.toString()}${test}#${code}`;
       setInviteLink(link);
       localStorage.setItem("lastcard-invite", link);
       localStorage.setItem("lastcard-game", id.toString());
@@ -670,7 +669,7 @@ export default function App() {
   /** Join a friend's table from an invite link, with your own wallet. */
   const joinInvite = async () => {
     if (!pendingInvite) return;
-    const { id, courier } = pendingInvite;
+    const { id, code } = pendingInvite;
     setBusy(true);
     resetView();
     try {
@@ -682,11 +681,13 @@ export default function App() {
         if (!t.seats[1].equals(PublicKey.default)) throw new Error("Someone already took that seat.");
         const need = STAKE_SOL + 0.01;
         if ((await me.balance()) < need) {
-          if (!courier) throw new Error("This link has no test SOL in it. Ask your friend for a new link.");
-          const c = new LcClient(courier);
-          const cb = await c.balance();
-          if (cb < need) throw new Error("The test SOL in this link was already used.");
-          addLog("Test SOL from the invite moved to your own wallet", await c.fund(me.pk, lamports(cb - 0.00001)));
+          if (!code) throw new Error("This link has no test SOL in it. Ask your friend for a new link.");
+          const c = new LcClient(await courierFrom(code));
+          const raw = await c.base.getBalance(c.pk);
+          if (raw / 1e9 < need) throw new Error("The test SOL in this link was already used.");
+          // Move everything except the 5,000-lamport fee, so the invite wallet ends at exactly 0
+          // (Solana refuses to leave a wallet with a tiny balance below its rent minimum).
+          addLog("Test SOL from the invite moved to your own wallet", await c.fund(me.pk, new BN(raw - 5000)));
         }
         addLog(`You joined table #${id.toString()} and staked ${STAKE_SOL} SOL`, await me.join(id));
       }

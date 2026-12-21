@@ -8,7 +8,7 @@ Last Card turns a two-player card table into a small market. Every seat has a li
 
 Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Finance.**
 
-- **Play:** https://last-card-three.vercel.app
+- **Play:** https://playlastcard.vercel.app
 - **Program (Solana devnet):** [`59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU`](https://explorer.solana.com/address/59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU?cluster=devnet)
 - **Demo video:** _link added on submission_
 
