@@ -1,4 +1,11 @@
 @font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/fraunces-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
   font-family: "Instrument Serif";
   font-style: normal;
   font-weight: 400;
@@ -462,3 +469,37 @@ button.secondary { background: var(--panel-2); border-color: var(--line); }
 [data-theme="light"] .logo { background: #17150f; }
 [data-theme="light"] .logo svg * { fill: #f6eedd; }
 [data-theme="light"] .card .called, [data-theme="light"] .asks { color: var(--gold); }
+
+/* ===== Editorial pass: heavy serif display, pill buttons, cream paper ===== */
+[data-theme="light"] { --bg: #f3efe4; --panel: #fbf9f3; --panel-2: #ece6d8; --text: #1b1a14; --muted: #6f6a5c; --line: rgba(27, 26, 20, 0.11); }
+.home h2, h1, .verdict h2, .flash-title, .feature h3 { font-family: "Fraunces", Georgia, serif; font-weight: 700; }
+.home h2 { font-size: 72px; letter-spacing: -2px; line-height: 0.96; }
+h1 { font-size: 21px; letter-spacing: -0.3px; }
+.verdict h2 { font-size: 24px; letter-spacing: -0.3px; }
+.feature h3 { font-size: 19px; letter-spacing: -0.2px; }
+.flash-title { font-size: 60px; letter-spacing: -1.5px; }
+@media (max-width: 820px) { .home h2 { font-size: 46px; letter-spacing: -1.2px; } }
+button.primary, button.secondary, button.ghost, .home-cta button, .bd-sell { border-radius: 999px; }
+button.big { padding: 13px 26px; font-weight: 500; }
+button.secondary { background: transparent; border: 1.5px solid var(--text); color: var(--text); }
+.nav { display: flex; gap: 22px; margin-right: 10px; }
+.nav a { color: var(--text); font-size: 14px; }
+@media (max-width: 640px) { .nav { display: none; } }
+.home-hero { min-height: 440px; }
+.board-demo { border-radius: 26px; padding: 18px; }
+/* the market board stays a dark instrument on the light page */
+[data-theme="light"] .board-demo { --text: #ece6da; --muted: #93a59b; --line: rgba(255, 255, 255, 0.09); --good: #59e3a7; --bad: #ff7a66; --gold: #f2b950;
+  background: linear-gradient(180deg, #123128, #0d241d); color: var(--text); border: none; box-shadow: 0 40px 80px rgba(18, 49, 40, 0.28); }
+[data-theme="light"] .board-demo .tick { color: #cfd8d2; }
+[data-theme="light"] .board-demo .tick.up { color: var(--good); }
+[data-theme="light"] .board-demo .tick.down { color: var(--bad); }
+[data-theme="light"] .board-demo .bd-price.dim { color: #cfd8d2; }
+[data-theme="light"] .board-demo .bd-grid { stroke: rgba(255, 255, 255, 0.08); }
+[data-theme="light"] .board-demo .bd-axis { fill: rgba(236, 230, 218, 0.4); }
+[data-theme="light"] .board-demo .bd-pin { stroke: #0d241d; }
+[data-theme="light"] .board-demo .bd-sell { color: #1a1206; }
+[data-theme="light"] .board-demo .muted { color: #93a59b; }
+[data-theme="light"] .feature, [data-theme="light"] .steps div { background: transparent; }
+[data-theme="light"] .ticker { background: transparent; }
+[data-theme="light"] button.primary { background: #1b1a14; border-color: #1b1a14; color: #f3efe4; }
+[data-theme="light"] .home-cta button.primary { background: var(--gold); border-color: var(--gold); color: #1b1a14; }

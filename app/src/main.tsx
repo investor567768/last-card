@@ -6,7 +6,7 @@ import "./styles.css";
 
 try {
   const t = localStorage.getItem("lastcard-theme");
-  if (t) document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.theme = t || "light";
 } catch {
   /* ignore */
 }

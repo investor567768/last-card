@@ -148,7 +148,7 @@ export default function App() {
   const [tape, setTape] = useState<{ id: number; text: string; tone?: "up" | "down" | "gold" }[]>([]);
   const [inviteLink, setInviteLink] = useState<string | null>(() => localStorage.getItem("lastcard-invite"));
   const [pendingInvite, setPendingInvite] = useState(invite);
-  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme || "dark");
+  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme || "light");
   const toggleTheme = () => {
     const next = theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
@@ -852,6 +852,14 @@ export default function App() {
           </div>
         </div>
         <div className="top-right">
+          <nav className="nav">
+            <a href="#how" onClick={(e) => { e.preventDefault(); if (!home) leaveTable(); setTimeout(() => document.getElementById("how")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
+              How it works
+            </a>
+            <a href="https://github.com/investor567768/last-card" target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+          </nav>
           <button
             className="ghost theme-btn"
             onClick={toggleTheme}
@@ -870,7 +878,7 @@ export default function App() {
             )}
           </button>
           <button className="ghost" onClick={() => setShowRules((v) => !v)}>
-            How to play
+            Rules
           </button>
         </div>
       </header>
@@ -946,7 +954,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="steps">
+          <div className="steps" id="how">
             <div>
               <span className="n">1</span> Buy a seat for {STAKE_SOL} SOL
             </div>
