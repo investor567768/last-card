@@ -30,7 +30,7 @@ import {
 } from "./lib/rules";
 import { Card, CardBack, ShapeIcon } from "./components/Card";
 import { StakeChart, Point } from "./components/StakeChart";
-import { InjectedWallet, connectWallet, findWallet, payFromWallet, walletBrowseLinks } from "./lib/wallet";
+import { InjectedWallet, connectWallet, findWallets, payFromWallet, walletBrowseLinks } from "./lib/wallet";
 import { DemoBoard } from "./components/DemoBoard";
 
 function Ticker({ items, live }: { items: { id: number; text: string; tone?: "up" | "down" | "gold" }[]; live: boolean }) {
@@ -221,23 +221,30 @@ export default function App() {
   }, [pendingInvite, me]);
 
   const connect = async () => {
-    const w = findWallet();
-    if (!w) {
+    const all = findWallets();
+    if (!all.length) {
       setShowWalletHelp(true);
       return;
     }
-    try {
-      const pk = await connectWallet(w);
-      setWallet({ w, pk });
-      showToast(`${w.name} connected. Make sure it is set to devnet.`);
-    } catch (e) {
-      const m = errText(e);
-      showToast(
-        /reject|denied|cancel/i.test(m)
-          ? "Connection cancelled in the wallet."
-          : `${w.name} could not connect. Open ${w.name}, unlock it, then click Connect wallet again.`,
-      );
+    let last = "";
+    for (const w of all) {
+      try {
+        const pk = await connectWallet(w);
+        setWallet({ w, pk });
+        showToast(`${w.name} connected. Make sure it is set to devnet.`);
+        return;
+      } catch (e) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const code = (e as any)?.code;
+        last = `${w.name}: ${errText(e)}${code ? ` (code ${code})` : ""}`;
+        if (/reject|denied|cancel/i.test(last)) {
+          showToast("Connection cancelled in the wallet.");
+          return;
+        }
+      }
     }
+    addLog(`Wallet connection failed. ${last}`);
+    showToast(`Could not connect. ${last}. Unlock the wallet, refresh the page, and try again.`);
   };
   const disconnect = async () => {
     try {

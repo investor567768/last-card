@@ -13,6 +13,22 @@ export interface InjectedWallet {
   };
 }
 
+/** Every injected Solana wallet in this browser, best first. */
+export function findWallets(): InjectedWallet[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const w = window as any;
+  const out: InjectedWallet[] = [];
+  const add = (name: string, p: unknown) => {
+    if (p && typeof (p as { connect?: unknown }).connect === "function" && !out.some((o) => o.provider === p))
+      out.push({ name, provider: p as InjectedWallet["provider"] });
+  };
+  add("Phantom", w.phantom?.solana);
+  add("Solflare", w.solflare);
+  add("Backpack", w.backpack?.solana ?? w.backpack);
+  add(w.solana?.isPhantom ? "Phantom" : "Wallet", w.solana);
+  return out;
+}
+
 export function findWallet(): InjectedWallet | null {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const w = window as any;
@@ -24,7 +40,16 @@ export function findWallet(): InjectedWallet | null {
 }
 
 export async function connectWallet(wal: InjectedWallet): Promise<PublicKey> {
-  const r = (await wal.provider.connect()) as { publicKey?: PublicKey } | boolean | undefined;
+  let r: { publicKey?: PublicKey } | boolean | undefined;
+  try {
+    r = (await wal.provider.connect()) as typeof r;
+  } catch (e) {
+    // some wallet versions need the explicit option
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    r = (await (wal.provider.connect as any)({ onlyIfTrusted: false }).catch(() => {
+      throw e;
+    })) as typeof r;
+  }
   const pk = (r && typeof r === "object" && r.publicKey) || wal.provider.publicKey;
   if (!pk) throw new Error("The wallet did not share an address.");
   return new PublicKey(pk.toString());
