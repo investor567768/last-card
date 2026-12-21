@@ -266,12 +266,12 @@ export default function App() {
       if (have >= needSol) return;
       const short = needSol - have + 0.002;
       const walletSol = wallet ? (await me.base.getBalance(wallet.pk).catch(() => 0)) / 1e9 : 0;
-      if (wallet && (walletSol >= short + 0.001 || needSol > STAKE_SOL + 0.02)) {
+      if (wallet && (walletSol >= short + 0.001 || needSol > STAKE_SOL + 0.035)) {
         if (walletSol < short + 0.001) throw new Error(`Your ${wallet.w.name} has ${fmt(walletSol)} devnet SOL. This stake needs ${fmt(short)}. Pick 0.01 to play on the House's test SOL.`);
         note(`Your ${wallet.w.name} funded your seat with ${fmt(short)} SOL`, await payFromWallet(wallet.w, wallet.pk, me.pk, short * 1e9, me.base));
         return;
       }
-      if (needSol <= STAKE_SOL + 0.02) {
+      if (needSol <= STAKE_SOL + 0.035) {
         note("The House topped up your seat with devnet SOL", await house.fund(me.pk, lamports(Math.max(short, PLAYER_TOPUP_SOL - have))));
         return;
       }
@@ -475,6 +475,7 @@ export default function App() {
         if (!shuffling) {
         showToast("Your friend joined. Dealing…");
         setSetupStep(1);
+        if ((await me.balance()) < 0.012) await fundSeat(0.02, addLog);
         const del = await me.delegateAll(id);
         if (del[1]) addLog("Table, deck and hands sent to the private rollup", del[1]);
         setSetupStep(2);
@@ -508,7 +509,7 @@ export default function App() {
         poll();
       }
     })();
-  }, [gameId, table, vsHouse, mySeat, me, addLog, showToast, poll]);
+  }, [gameId, table, vsHouse, mySeat, me, addLog, showToast, poll, fundSeat]);
 
   // ------------------------------------------------------- end of game
 
@@ -756,7 +757,7 @@ export default function App() {
       const f = await refreshFunds();
       const standard = stake === STAKE_SOL;
       if (standard && f.house < STAKE_SOL + COURIER_SOL + 0.05) throw new Error("The demo House is being topped up. Try again in a few minutes, or connect a wallet.");
-      await fundSeat(stake + 0.01, addLog);
+      await fundSeat(stake + 0.03, addLog); // stake + table rent + rollup hand-off fees
       const id = new BN(Math.floor(Math.random() * 2 ** 32));
       addLog(`Table #${id.toString()} opened, you staked ${stake} SOL`, await me.createTable(id, lamports(stake)));
       let code = "";
