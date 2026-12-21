@@ -400,3 +400,65 @@ button.secondary { background: var(--panel-2); border-color: var(--line); }
 .bd-quotes > div:first-child { border-color: rgba(61, 220, 151, 0.5); }
 .bd-line, .bd-now { stroke: var(--good); }
 .bd-now { fill: var(--good); }
+
+.top-right { display: flex; gap: 8px; align-items: center; }
+.theme-btn { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; }
+.pot-foot { gap: 12px; }
+.pot-foot span:nth-child(2) { text-align: center; }
+
+/* ===== Light mode: paper, ink and amber ===== */
+[data-theme="light"] {
+  --bg: #f6f3ec;
+  --panel: #ffffff;
+  --panel-2: #f1ede4;
+  --line: rgba(20, 18, 14, 0.10);
+  --text: #17150f;
+  --muted: #7a7366;
+  --gold: #c8860f;
+  --good: #11935c;
+  --bad: #d8432f;
+  color-scheme: light;
+}
+[data-theme="light"] .backdrop { background:
+    radial-gradient(900px 480px at 50% -10%, rgba(240, 181, 74, 0.22), transparent 70%),
+    radial-gradient(700px 520px at 100% 100%, rgba(155, 44, 44, 0.07), transparent 70%),
+    var(--bg); }
+[data-theme="light"] .backdrop::before { opacity: 0; }
+[data-theme="light"] .lede, [data-theme="light"] .feature p, [data-theme="light"] .hero-points, [data-theme="light"] .steps div, [data-theme="light"] .rules ol { color: #4a453c; }
+[data-theme="light"] .home h2 { color: #17150f; }
+[data-theme="light"] .home h2 em { background: linear-gradient(92deg, #c8860f, #e8a93a 60%, #c8860f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+[data-theme="light"] .table { background: #ffffff; box-shadow: 0 24px 60px rgba(40, 30, 10, 0.10); }
+[data-theme="light"] .board-demo { background: #ffffff; box-shadow: 0 30px 70px rgba(40, 30, 10, 0.12); }
+[data-theme="light"] .ticker { background: rgba(255, 255, 255, 0.6); }
+[data-theme="light"] .tick { color: #3b372f; }
+[data-theme="light"] .tick.up { color: var(--good); }
+[data-theme="light"] .tick.down { color: var(--bad); }
+[data-theme="light"] .tick.gold { color: var(--gold); }
+[data-theme="light"] .q-price.dim, [data-theme="light"] .bd-price.dim { color: #4a453c; }
+[data-theme="light"] .bd-grid { stroke: rgba(20, 18, 14, 0.08); }
+[data-theme="light"] .bd-axis { fill: rgba(20, 18, 14, 0.4); }
+[data-theme="light"] .bd-pin { stroke: #ffffff; }
+[data-theme="light"] .chart-base { stroke: rgba(20, 18, 14, 0.25); }
+[data-theme="light"] .meter { background: rgba(216, 67, 47, 0.25); }
+[data-theme="light"] .f-icon { background: rgba(200, 134, 15, 0.10); border-color: rgba(200, 134, 15, 0.3); }
+[data-theme="light"] .eyebrow { background: #fff; }
+[data-theme="light"] .tip { background: #fff6e3; border-color: rgba(200, 134, 15, 0.35); color: #8a5a06; }
+[data-theme="light"] .incoming { background: #fff6e3; border-color: rgba(200, 134, 15, 0.35); }
+[data-theme="light"] .verdict.good { background: #ecf8f1; border-color: rgba(17, 147, 92, 0.35); }
+[data-theme="light"] .verdict.bad { background: #fcefec; border-color: rgba(216, 67, 47, 0.3); }
+[data-theme="light"] .verdict.gold { background: #fff6e3; border-color: rgba(200, 134, 15, 0.35); }
+[data-theme="light"] .fund code, [data-theme="light"] .invite code { background: #f1ede4; color: #17150f; }
+[data-theme="light"] .flash { background: rgba(246, 243, 236, 0.78); }
+[data-theme="light"] .flash-sub { color: #4a453c; }
+[data-theme="light"] .toast { background: #17150f; color: #f6f3ec; border-color: transparent; }
+[data-theme="light"] .card.face { border-color: #e4d6b8; box-shadow: inset 0 0 0 3px #fbf5e8, inset 0 0 0 4px rgba(176, 140, 70, 0.55), 0 4px 12px rgba(40, 30, 10, 0.12); }
+[data-theme="light"] .card.back { box-shadow: inset 0 0 0 3px #7d2626, inset 0 0 0 4px rgba(244, 236, 220, 0.6), 0 4px 12px rgba(40, 30, 10, 0.15); }
+[data-theme="light"] .chip { background: #fff; }
+[data-theme="light"] .chip.live { color: var(--good); border-color: rgba(17, 147, 92, 0.35); }
+[data-theme="light"] .steps .n { background: #fff6e3; border-color: rgba(200, 134, 15, 0.35); }
+[data-theme="light"] .modal { background: rgba(20, 18, 14, 0.35); }
+[data-theme="light"] .bd-sell { color: #fff; }
+[data-theme="light"] button.primary { color: #fff; }
+[data-theme="light"] .logo { background: #17150f; }
+[data-theme="light"] .logo svg * { fill: #f6eedd; }
+[data-theme="light"] .card .called, [data-theme="light"] .asks { color: var(--gold); }
