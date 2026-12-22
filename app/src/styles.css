@@ -601,3 +601,18 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 .wallet-row img { border-radius: 5px; }
 .wallet-row .wdot { width: 20px; height: 20px; border-radius: 5px; background: var(--line); }
 .wallet-row .warn { color: #d9734f; margin: 0 4px; }
+
+/* status line: keep the message readable next to the stake picker */
+.statusbar { flex-wrap: wrap; }
+.statusbar > span:first-child { flex: 1 1 240px; }
+/* phones: keep the logo square and the hero inside the screen */
+.home-hero > * { min-width: 0; }
+.brand > :first-child, .logo, .mark { flex: none; }
+@media (max-width: 760px) { .home-hero { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .bd-quotes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .bd-quotes > div { padding: 8px; }
+  .bd-quotes .bd-price { font-size: 21px; }
+  .bd-head { white-space: nowrap; gap: 7px; font-size: 11px; }
+  .bd-head > * { font-size: 10.5px; }
+}

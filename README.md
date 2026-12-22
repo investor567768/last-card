@@ -2,7 +2,7 @@
 
 **Hidden hands. Real stakes. On MagicBlock.**
 
-Last Card turns a two-player card table into a small market. Every seat has a live price. The cards are how you move it: a Pick Two knocks your rival's price down and moves real SOL to you, a Whot swings the table, and you can sell your seat to the other player at any moment. Each hand is a private position, sealed inside MagicBlock's Private Ephemeral Rollup, and the deck is dealt by MagicBlock VRF. Go out first and you take the whole table, paid automatically from an on-chain vault.
+Last Card turns a two-player card table into a small market. Every seat has a live price. The cards are how you move it: a Pick Two knocks your rival's price down and moves SOL (devnet) to you, a Whot swings the table, and you can sell your seat to the other player at any moment. Each hand is a private position, sealed inside MagicBlock's Private Ephemeral Rollup, and the deck is dealt by MagicBlock VRF. Go out first and you take the whole table, paid automatically from an on-chain vault.
 
 **Every hand is a position. Trade it.**
 
@@ -10,17 +10,17 @@ Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Financ
 
 - **Play:** https://playlastcard.vercel.app
 - **Program (Solana devnet):** [`59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU`](https://explorer.solana.com/address/59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU?cluster=devnet)
-- **Demo video:** _link added on submission_
+- **Demo video:** https://youtu.be/VCIc1JctunM
 
 ## Judges: start here
 
 1. **Play the House (about 2 minutes, no wallet needed).** Open the site and click **Play the House**. Nothing to install and nothing to fund: a shared demo wallet for the House pays for the table and tops up your seat with devnet test SOL.
 2. **See the privacy for yourself.** During a game, click **Try to see the House's hand**. The page asks MagicBlock's private rollup for the House's cards, signed in as your seat, and the rollup refuses.
-3. **Watch the price move.** The market panel shows the live price of your seat and your opponent's, with a chart and a ticker tape. Play a **2 (Pick Two)**, **5 (Pick Three)** or **14 (General Market)**: the opponent picks cards, real SOL moves to you, and your seat's price jumps.
+3. **Watch the price move.** The market panel shows the live price of your seat and your opponent's, with a chart and a ticker tape. Play a **2 (Pick Two)**, **5 (Pick Three)** or **14 (General Market)**: the opponent picks cards, devnet SOL moves to you, and your seat's price jumps.
 4. **Sell your seat.** The slider starts at a price the House will accept (the page shows "the House buys at X or less"). Click **Sell**: the House buys, the game ends, and the vault pays the agreed split straight away.
-5. **Bring your own wallet (optional).** Click **Connect wallet** (Phantom, Solflare or Backpack, set to devnet) and pick a bigger stake: up to 0.05 SOL against the House, up to 0.25 SOL against a friend. Your wallet signs once to fund your seat, you play with no pop-ups, and **Send my SOL to my wallet** returns everything at the end.
+5. **Bring your own wallet (optional).** Click **Connect wallet**, choose your wallet from the list, and pick a bigger stake: up to 0.05 SOL against the House, up to 0.25 SOL against a friend. Your wallet signs once to fund your seat, you play with no pop-ups, and **Send my SOL to my wallet** returns everything at the end.
 6. **Challenge a friend.** Click **Challenge a friend** and send the short link. Your friend sees the stake, matches it and joins from their own browser. At 0.01 SOL the link carries their stake, so they need no wallet; above that, both connect a wallet. Each player's seat key stays in their own browser, so neither can read the other's hand.
-7. **Check it on chain.** The activity panel links every Solana transaction (table, stakes, delegation, payout). After the game, both hands are committed back to Solana, where anyone can read them and confirm the result.
+7. **Check it on chain.** The activity panel links every Solana transaction (table, stakes, delegation, payout). After the game, both hands are committed back to Solana, where anyone can read them and confirm the result. The page also turns your opponent's cards face up.
 
 ## The problem
 
@@ -55,6 +55,33 @@ The rules follow the classic shape-matching card game Whot (54 cards: circles, t
 - **Commit and undelegate.** When the game ends, the table, the deck and both hands are committed back to Solana in one intent. The hands then become public, so anyone can check the result.
 - **Settlement on Solana.** The stakes sit in a vault PDA that is never delegated. `settle` pays each seat from the vault, according to the result written on the committed table.
 
+## What happens where
+
+**On Solana devnet (public, with explorer links):**
+
+- opening the table, joining it, and both stakes going into the vault
+- handing the table, the deck and both hands to the rollup
+- writing the final table, deck and both hands back when the game ends
+- the payout from the vault
+
+**On MagicBlock's private rollup (instant, no fee per move):**
+
+- sealing the deck and both hands
+- the VRF shuffle and deal
+- every card played and every trip to the market
+- every forced pick, and the SOL it moves between the two seat balances
+- every offer to sell a seat, and the answer
+
+Moves are real transactions on the rollup, but they are not written to Solana one by one. That is why the activity panel marks them "private rollup" instead of linking to an explorer. What reaches Solana is the final state: the result, the balances and both hands. During play a hand is readable only by its owner; afterwards it is public, so anyone can check what each player was really holding.
+
+## Wallets
+
+- **No wallet is needed** at the default 0.01 SOL stake. The page creates a seat key in your browser, and the demo House funds it with devnet SOL.
+- **Connect wallet** lists the Solana wallets found in your browser. It supports the Wallet Standard and also looks for Phantom, OKX, Solflare, Backpack, Coinbase, Trust and Bitget directly. Not every wallet has been tested.
+- **The wallet signs once**, to move the stake to your seat key. The seat key signs the moves, so there are no pop-ups during play. **Send my SOL to my wallet** returns the balance afterwards.
+- **A wallet with no devnet SOL** can still play at 0.01, because the House covers it. Bigger stakes need devnet SOL in the wallet.
+- **On a phone**, open the site inside your wallet app's own browser to connect it. Playing without a wallet works in any browser.
+
 ## Architecture
 
 **Accounts (PDAs, seeded by table id)**
@@ -71,7 +98,7 @@ The rules follow the classic shape-matching card game Whot (54 cards: circles, t
 
 The program refuses to shuffle until the deck and both hands are sealed, so no card is ever readable by the wrong person. The rules (matching, special cards, forced picks and the stake transfer) are enforced on chain, and the program's unit tests cover the deck, the shuffle, matching and the special cards.
 
-**Website:** React and Vite, `@coral-xyz/anchor`, `@magicblock-labs/ephemeral-rollups-sdk`, hosted on Vercel. Each browser keeps its own seat key, so moves need no wallet pop-ups. A shared demo wallet funds the House and tops up visitors at the default stake. A connected wallet (Phantom, Solflare or Backpack) can fund your seat instead, and **Send my SOL to my wallet** returns it. To keep starts fast, the page prepares a sealed table in the background once you start looking around.
+**Website:** React and Vite, `@coral-xyz/anchor`, `@magicblock-labs/ephemeral-rollups-sdk`, hosted on Vercel. Each browser keeps its own seat key, so moves need no wallet pop-ups. A shared demo wallet funds the House and tops up visitors at the default stake. A connected wallet can fund your seat instead (see Wallets below). To keep starts fast, the page prepares a sealed table in the background once you start looking around.
 
 ## Run it yourself
 

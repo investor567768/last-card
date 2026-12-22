@@ -1131,10 +1131,10 @@ export default function App() {
               <h2>
                 Every hand is a position. <em>Trade it.</em>
               </h2>
-              <p className="explain">Last Card is a two-player card game where every move changes the value of your seat.</p>
+              <p className="explain">Last Card is a card game for two players. You buy a seat, and that seat has a live price.</p>
               <p className="lede">
-                A Pick Two knocks your rival's price down, a Whot swings the table, and you can sell your seat at any moment. Go out first and
-                you take the whole table.
+                Match the shape or number to play a card. Every move pushes your price up or down, and a Pick Two takes SOL from your rival. Sell
+                your seat at any time, or finish your cards first and win the whole table.
               </p>
               <div className="home-cta">
                 <button className="primary big" disabled={busy || houseTooBig} onClick={playHouse} title={houseTooBig ? "The House plays up to 0.05 SOL" : undefined}>
@@ -1146,7 +1146,7 @@ export default function App() {
                 {prepReady && <span className="chip live">table ready</span>}
               </div>
               {stakePicker}
-              <div className="fine">Hands sealed in MagicBlock's private rollup · deck dealt by VRF · free devnet test SOL · no wallet extension</div>
+              <div className="fine">Free test SOL · no wallet needed at 0.01 · nothing to install</div>
             </div>
             <div className="home-art reveal-right">
               <DemoBoard />
@@ -1158,37 +1158,37 @@ export default function App() {
               <div className="f-icon">
                 <ShapeIcon s={3} size={18} />
               </div>
-              <h3>A private position</h3>
-              <p>Your hand is its own account in MagicBlock's TEE rollup. Only you can read it, so nobody can trade against what you hold. Try to peek: the rollup refuses.</p>
+              <h3>Your cards stay secret</h3>
+              <p>Each hand is sealed in MagicBlock's private rollup, and only its owner can read it. Try to see the other hand during a game: the rollup refuses.</p>
             </div>
             <div className="feature">
               <div className="f-icon">
                 <ShapeIcon s={4} size={18} />
               </div>
-              <h3>A fair deal, provably</h3>
-              <p>MagicBlock VRF shuffles all 54 cards. The draw pile is sealed for everyone, even the host, so no one can rig the market.</p>
+              <h3>The shuffle is fair</h3>
+              <p>MagicBlock VRF shuffles all 54 cards, and nobody can see the draw pile. After the game, both hands go public on Solana so you can check them.</p>
             </div>
             <div className="feature">
               <div className="f-icon">
                 <ShapeIcon s={1} size={18} />
               </div>
-              <h3>Price shocks and exits</h3>
-              <p>Pick Two, Pick Three and General Market move real SOL between seats. Sell your seat whenever the price is right, or hold for the table.</p>
+              <h3>Cards move money</h3>
+              <p>When you make your rival pick cards, some of their test SOL moves to you. Sell your seat while the price is good, or play on to win it all.</p>
             </div>
           </div>
 
           <div className="steps reveal" id="how">
             <div>
-              <span className="n">1</span> Buy a seat for {STAKE_SOL} SOL
+              <span className="n">1</span> Buy a seat with {STAKE_SOL} free test SOL
             </div>
             <div>
-              <span className="n">2</span> VRF deals five sealed cards
+              <span className="n">2</span> Get five hidden cards
             </div>
             <div>
-              <span className="n">3</span> Play cards to move the price
+              <span className="n">3</span> Play cards to raise your price
             </div>
             <div>
-              <span className="n">4</span> Sell your seat, or go out first and take the table
+              <span className="n">4</span> Sell your seat, or finish first and win it all
             </div>
           </div>
         </section>
