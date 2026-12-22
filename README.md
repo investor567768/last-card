@@ -10,7 +10,7 @@ Built for **Solana Blitz v11 (MagicBlock): Play the Market, Entertainment Financ
 
 - **Play:** https://playlastcard.vercel.app
 - **Program (Solana devnet):** [`59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU`](https://explorer.solana.com/address/59rX5qHsD4UzhWnJVipZKXipP5GrYyfwEf3az5yXqXHU?cluster=devnet)
-- **Demo video:** https://youtu.be/VCIc1JctunM
+- **Demo video:** https://youtu.be/n2ynGa-yEoI
 
 ## Judges: start here
 
