@@ -1014,7 +1014,12 @@ export default function App() {
     if (!home) return;
     const els = Array.from(document.querySelectorAll(".reveal, .reveal-right, .feature, .steps > div"));
     const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && (e.target as HTMLElement).classList.add("in")),
+      (entries) =>
+        entries.forEach((e) => {
+          if (e.isIntersecting) e.target.classList.add("in");
+          // back below the screen: reset, so it plays again on the next scroll down
+          else if (e.boundingClientRect.top >= window.innerHeight - 40) e.target.classList.remove("in");
+        }),
       { threshold: 0.15 },
     );
     els.forEach((el) => io.observe(el));
@@ -1576,6 +1581,12 @@ export default function App() {
         </a>{" "}
         · Solana devnet · MagicBlock private ephemeral rollup (TEE) · VRF
         {gameId && <> · table #{gameId.toString()}</>}
+        <div className="foot-code">
+          Code{" "}
+          <a className="mono" href="https://github.com/investor567768/last-card" target="_blank" rel="noreferrer">
+            github.com/investor567768/last-card ↗
+          </a>
+        </div>
       </footer>
 
       {banner && (
