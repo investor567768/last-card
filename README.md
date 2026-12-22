@@ -28,7 +28,7 @@ Card games for money have always needed a trusted dealer. Online, that dealer is
 
 On a normal blockchain, the opposite problem appears: everything is public, so hidden hands are impossible, and every move costs a fee and waits for a block.
 
-Last Card removes the dealer. The shuffle is verifiable randomness, the hands are readable only by their owners, the moves are instant and free, and the money is held and paid by a program that nobody controls.
+Last Card removes the dealer. The shuffle is verifiable randomness, the hands are readable only by their owners, the moves are instant and free, and the money is held and paid by an on-chain program, not by a person.
 
 ## How to play
 
