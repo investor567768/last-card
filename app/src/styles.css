@@ -622,3 +622,30 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
 .foot-links { display: flex; gap: 10px; }
 .foot-links a { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); font-size: 13px; text-decoration: none; }
 .foot-links a:hover { border-color: var(--gold); }
+
+/* polish */
+.explain, .lede, .feature p, .verdict h2 { text-wrap: pretty; }
+.home-hero h2 { text-wrap: balance; }
+.home-cta { flex-wrap: wrap; }
+/* the draw pile shares a class name with the price panel: undo the panel's line and padding */
+.pile .market { padding: 0; border: 0; gap: 4px; width: auto; }
+.pile { align-items: flex-start; }
+@media (min-width: 980px) {
+  .table { grid-template-rows: auto auto 1fr; row-gap: 26px; }
+}
+@media (max-width: 600px) {
+  .brand p { display: none; }
+  .home-cta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .home-cta button.big { padding-left: 10px; padding-right: 10px; width: 100%; white-space: nowrap; }
+  .steps { gap: 8px; }
+}
+.explain { text-wrap: balance; }
+.logline > :last-child { white-space: nowrap; flex: none; }
+.seat.opp .link { justify-self: start; margin-left: 0; padding-left: 0; text-align: left; }
+@media (min-width: 980px) {
+  .statusbar .stakes { margin: 0; }
+  .statusbar .stakes-hint { display: none; }
+}
+@media (max-width: 600px) {
+  .statusbar > button.primary, .statusbar > button.secondary { flex: 1 1 calc(50% - 10px); width: auto; padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+}

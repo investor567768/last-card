@@ -395,7 +395,7 @@ export default function App() {
         setHistory((h) => {
           if (h.length && h[h.length - 1].v === v) return h;
           let label: string | undefined;
-          if (t.phase >= PHASE.DONE) label = t.endReason === ENDED.DEAL ? "cash-out" : "final";
+          if (t.phase >= PHASE.DONE) label = t.endReason === ENDED.DEAL ? "seat sold" : "final";
           else if (t.lastKind === EVENT.PLAY && forcedPicks(num(t.lastCard)) > 0) label = SPECIAL_NAME[num(t.lastCard)];
           else if (t.lastKind === EVENT.DRAW && t.lastSeat === seat) label = "you went to market";
           else if (t.lastKind === EVENT.DRAW) label = "they went to market";
@@ -586,7 +586,7 @@ export default function App() {
   const prepStep = useRef(0);
   const stepSink = useRef<((i: number) => void) | null>(null);
   const prepLogs = useRef<LogLine[]>([]);
-  const [prepReady, setPrepReady] = useState(false);
+  const [, setPrepReady] = useState(false);
 
   const prepareTable = useCallback((): Promise<BN> => {
     if (prepared.current) return prepared.current.done;
@@ -1040,7 +1040,7 @@ export default function App() {
           {v}
         </button>
       ))}
-      <span className="muted small">devnet test SOL per seat{!wallet && " · connect a wallet to stake more"}</span>
+      <span className="muted small stakes-hint">{wallet ? "devnet test SOL" : "free test SOL · 0.01 needs no wallet"}</span>
     </div>
   );
   const houseTooBig = stake > HOUSE_MAX_STAKE;
@@ -1131,7 +1131,7 @@ export default function App() {
           <div className="home-hero">
             <div className="home-copy">
               <div className="eyebrow">
-                <span className="dot-live" /> Live on Solana devnet · MagicBlock Private Ephemeral Rollup
+                <span className="dot-live" /> Live on Solana devnet
               </div>
               <h2>
                 Every hand is a position. <em>Trade it.</em>
@@ -1148,10 +1148,8 @@ export default function App() {
                 <button className="secondary big" disabled={busy} onClick={playFriend}>
                   Challenge a friend
                 </button>
-                {prepReady && <span className="chip live">table ready</span>}
               </div>
               {stakePicker}
-              <div className="fine">Free test SOL · no wallet needed at 0.01 · nothing to install</div>
             </div>
             <div className="home-art reveal-right">
               <DemoBoard />
@@ -1193,7 +1191,7 @@ export default function App() {
               <span className="n">3</span> Play cards to raise your price
             </div>
             <div>
-              <span className="n">4</span> Sell your seat, or finish first and win it all
+              <span className="n">4</span> Sell your seat, or win it all
             </div>
           </div>
         </section>
@@ -1217,7 +1215,6 @@ export default function App() {
       {!home && (
       <section className="statusbar">
         <span>{status}</span>
-        {prepReady && (!table || over) && setupStep < 0 && !pendingInvite && <span className="chip live">table ready</span>}
         {table && table.shuffleSource > 0 && <span className="chip">{table.shuffleSource === 1 ? "Shuffled by VRF" : "Backup shuffle"}</span>}
         {pendingInvite && inviteStake !== null && inviteStake > STAKE_SOL && !wallet && (
           <button className="secondary" disabled={busy} onClick={connect}>
