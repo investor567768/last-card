@@ -617,4 +617,8 @@ button.secondary { background: transparent; border: 1.5px solid var(--text); col
   .bd-head > * { font-size: 10.5px; }
 }
 
-.foot-code { margin-top: 6px; }
+/* footer */
+.foot { display: grid; justify-items: center; gap: 12px; margin-top: 28px; padding: 20px 0 8px; border-top: 1px solid var(--line); }
+.foot-links { display: flex; gap: 10px; }
+.foot-links a { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); font-size: 13px; text-decoration: none; }
+.foot-links a:hover { border-color: var(--gold); }
